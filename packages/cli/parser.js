@@ -25,7 +25,7 @@ const BOOLEAN_OPTIONS = new Set([
   'no-facts', 'semantic', 'lexical', 'include-retracted', 'cypher', 'graphiti',
   'additive', 'clear-parent', 'allow-missing', 'live', 'require-complete',
   'if-absent', 'non-interactive', 'claim', 'native', 'n', 'network', 'propose-retract',
-  'brief',
+  'brief', 'held', 'include-claimed', 'links', 'renew', 'release',
 ]);
 const VALUE_OPTIONS = new Set([
   'format', 'content', 'append', 'prepend', 'title', 'project', 'projects',
@@ -38,7 +38,7 @@ const VALUE_OPTIONS = new Set([
   'depth', 'max-depth', 'max-nodes', 'restore', 'dir', 'keep', 'dupes',
   'valid-at', 'learned-at', 'status', 'stale-days', 'as-of', 'acknowledge-rejected', 'supersedes', 'object', 'dialect', 'center', 'outcome', 'done-when', 'parent-project',
   'parent-task', 'approval-required', 'valid-from', 'valid-until', 'allow-actions',
-  'allow-resources', 'deny-resources', 'approval-actions',
+  'allow-resources', 'deny-resources', 'approval-actions', 'lease', 'generation',
 ]);
 
 export function parseArgs(args) {
@@ -1120,7 +1120,16 @@ Usage: ats tasks <subcommand> [options]
 
 Subcommands:
   list <project_id>                List tasks in project
-  ready                           Blocker-aware ready tasks (supported adapters)
+  ready                           Blocker-aware ready tasks. Backends with their own
+                                   dependency engine answer natively; every other
+                                   adapter computes them from ATS links:
+                                   depends-on and blocks hold a task, a held
+                                   parent holds its children, a superseded
+                                   dependency holds until relinked, and another
+                                   agent's live claim holds it for everyone else.
+                                   --held lists what is held and why; --claim
+                                   --agent NAME [--lease 30m] claims the first
+                                   ready task; --links forces the ATS-link view.
   get <project_id> <task_id>       Get task details
   create <title>                   Create task (in default project)
   create <project_id> <title>      Create task (in specific project)
@@ -1163,8 +1172,16 @@ Create/Update options:
                          none to stop repeating. Adapters that cannot store
                          it refuse the write.
   --title <text>         New title (update only)
-  --claim --agent NAME  (update) Atomically claim a Beads issue for a distinct
-                         worker; use separately from field updates
+  --claim --agent NAME  (update) Claim the task for one worker; use separately
+                         from field updates. Beads claims natively; on other
+                         adapters the claim is stored in the task, read back,
+                         and refused (exit 3) while another agent holds it
+  --lease <duration>     (claim/renew) Claim expiry such as 30m, 2h or 1d; an
+                         expired claim can be taken over with a new generation
+  --renew                (update) Extend your own claim by --lease
+  --release              (update) Give up your own claim
+  --generation <n>       (renew/release) Refuse (exit 3) unless the claim is
+                         still at this generation, so a stale client cannot act
   --if-absent            (create) Return the active task that already has
                          this title in the project instead of creating one
   --idempotency-key <k>  (create) A repeat with the same key returns what the
@@ -1223,7 +1240,10 @@ Examples:
   ats tasks due 3
   ats tasks completed --from 2026-03-06T00:00:00.000+0000 --to 2026-03-06T23:59:59.000+0000
   ats tasks completed --projects PROJECT_ID1,PROJECT_ID2
-  ats tasks completed 30 --projects PROJECT_ID --require-complete`;
+  ats tasks completed 30 --projects PROJECT_ID --require-complete
+  ats tasks ready --held
+  ats tasks ready --claim --agent worker-1 --lease 30m
+  ats tasks update PROJECT_ID TASK_ID --release --agent worker-1 --generation 2`;
 }
 
 /** The help text for a command; the main help for anything else. */

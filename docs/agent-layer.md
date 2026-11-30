@@ -80,6 +80,20 @@ ats security check PROJECT TASK --action write --resource repo://sample-release/
 
 Link types are `blocks`, `depends-on`, `parent`, `conflicts-with`, `supports`, `evidence`, `decision`, `output`, `supersedes`, and `related`.
 
+## Ready work and claims
+
+`ats tasks ready` reads ready work from these links on any adapter. A task is held while a `depends-on` target or a task that `blocks` it is open, while its parent is held, while a dependency it waits on was superseded or archived (the replacement is named; relink to it), or while another agent holds a live claim on it. `--held` lists each held task with its reasons. Adapters with their own dependency engine (Beads) answer natively; `--links` forces the link view there. Links that would make tasks wait on each other in a loop are refused when they are added.
+
+```bash
+ats tasks ready --held
+ats tasks ready --claim --agent worker-1 --lease 30m     # claim the first ready task
+ats tasks update PROJECT TASK --claim --agent worker-1 --lease 30m
+ats tasks update PROJECT TASK --renew --agent worker-1 --lease 30m --generation 2
+ats tasks update PROJECT TASK --release --agent worker-1 --generation 2
+```
+
+A claim is stored in the task's frontmatter as `claim: { agent, claimedAt, expiresAt?, generation }`. It is written only on the body it was decided on and read back; a second agent is refused with exit 3 while the claim is live. An expired lease can be taken over, which increments the generation; renew and release with `--generation` are refused once the claim has moved on, so a stale client cannot act for its successor. Claims pass the same approval gate and land in the action ledger as other writes. On backends without compare-and-swap, the read-back is what detects a lost race: the losing call reports `claim-lost` instead of claiming success.
+
 ## Exploration promotion and hierarchy
 
 `ats promote` creates a new committed execution item with an explicit outcome and at least one completion condition. It does not copy the exploratory source body. Instead, the new item receives an `evidence` link to the source, so normal context assembly can retrieve it with provenance.
