@@ -62,3 +62,19 @@ test('formatDedup renders clusters, conflicts, and a no-op message', () => {
   assert.match(out, /similarity 0\.9/);
   assert.match(out, /status: active vs completed/);
 });
+
+test('detectDuplicates compares titles in every script word by word', () => {
+  const corpus = [
+    { id: 'ja-1', title: '確定申告の書類を準備する', projectId: 'p1' },
+    { id: 'ja-2', title: '確定申告の書類を準備する', projectId: 'p2' },
+    { id: 'de-1', title: 'Größe prüfen', projectId: 'p1' },
+    { id: 'de-2', title: 'Grüße prüfen', projectId: 'p1' },
+    { id: 'el-1', title: 'Έλεγχος λογαριασμού πελάτη', projectId: 'p1' },
+    { id: 'el-2', title: 'Έλεγχος λογαριασμού πελάτη σήμερα', projectId: 'p2' },
+  ];
+  const { clusters } = detectDuplicates(corpus, { threshold: 0.6 });
+  const groups = clusters.map((cluster) => cluster.members.map((member) => member.id).sort()).sort();
+  // Identical Japanese titles and near-identical Greek ones cluster; two
+  // different German words that share only ASCII fragments do not.
+  assert.deepEqual(groups, [['el-1', 'el-2'], ['ja-1', 'ja-2']]);
+});

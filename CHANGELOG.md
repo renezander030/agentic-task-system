@@ -1,6 +1,19 @@
 
 # Changelog
 
+## 0.20.0 - Ready work and claims on every adapter
+
+- **Ready work on every adapter.** `ats tasks ready` now answers on adapters without a dependency engine of their own (TickTick, Notion, Obsidian, OKF, GitHub, Airtable, Google), computed from the ATS links in task bodies: a task waits on its `depends-on` targets and on every task that `blocks` it. `--held` lists each held task with its reasons; `--links` forces this view on Beads. Results carry `complete` and honor `--require-complete`.
+- **Held parents hold their children.** A task whose parent is held by its own dependencies is held too, with the parent named, down the whole hierarchy. An open parent alone holds nothing.
+- **Superseded dependencies hold their dependents.** A dependency that was superseded or archived holds the tasks waiting on it, naming the replacement, until they are linked to it, so no agent builds on a retired plan.
+- **Dependency cycles are refused.** `ats link add` with `depends-on`, `blocks` or `parent`, and `ats hierarchy set --parent-*`, refuse a link that would make tasks wait on each other forever, name the loop, and write nothing.
+- **Portable claims.** `ats tasks update --claim --agent NAME` works on every adapter: the claim is stored in the task's frontmatter, written only on the body it was decided on, read back, recorded in the ledger, and passes the same approval gate as other writes. A second agent is refused with exit 3 while the claim is live. Beads keeps its native claim.
+- **Claim leases.** `--lease 30m` gives a claim an expiry; an expired claim can be taken over by another agent with the next generation, and the previous holder is reported.
+- **Claim generations.** Every new claim increments its generation. `--renew` and `--release` with `--generation N` are refused (exit 3) once the claim has moved on, so a stale client cannot extend or drop its successor's claim.
+- **Claim the next ready task.** Ready work leaves out tasks another agent holds a live claim on (your own stay listed), and `ats tasks ready --claim --agent NAME [--lease D]` claims the first ready task in one call, moving on to the next when another agent wins it first.
+- **Typed links read back on every adapter.** A link to an Obsidian, GitHub, Notion, Airtable or Google task is read back with its ids, so graph, context, ready work and link removal see it. When the adapter's deep link does not carry the ids, the Related line records them as the link's title (`[Title](url "ats:project/task")`); TickTick lines are unchanged.
+- **Duplicate detection in every script.** `ats dedup` compares words of every script: identical Japanese or near-identical Greek titles now cluster, and different German words no longer match on their ASCII fragments.
+
 ## 0.19.1 - Retrieval integrity and source verification
 
 - Validate optional reranker results as a permutation of the candidate pool. Invalid results fall back to fused order with a degraded warning; ranking cannot replace candidate content or provenance.

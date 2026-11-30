@@ -47,7 +47,10 @@ const RELATED_SECTION_RE = /(?:^|\n)##\s+Related[ \t]*\n([\s\S]*?)(?=\n#{1,6}\s|
 // "Spec [draft]") still round-trips by backtracking to the final `](url)`. The
 // `<type>:` prefix is optional — a bare `- [title](url)` line is a `related`
 // up-link / MOC pointer.
-const RELATED_LINE_RE = /^-\s+(?:([a-z][a-z-]*):\s*)?\[(.*)\]\(([^)\s]+)\)\s*$/;
+// When the adapter's deep link does not carry the task's ids (an obsidian:// or
+// https:// URL), the line also records them as the link's title attribute,
+// `[Title](url "ats:<project>/<task>")`, each id URI-encoded.
+const RELATED_LINE_RE = /^-\s+(?:([a-z][a-z-]*):\s*)?\[(.*)\]\(([^)\s]+)(?:\s+"ats:([^"\s/]+)\/([^"\s]+)")?\)\s*$/;
 
 // Resources a task *consults* — external URLs and reference notes — live in a
 // separate "## References" section, grouped so they don't clutter the prose.
@@ -164,6 +167,27 @@ function normalizeReference(ref, index) {
   return { ...(desc ? { desc } : {}), title, url };
 }
 
+// A portable work claim: which agent holds the task, since when, until when
+// (absent = until released) and the claim's generation. Every new claim
+// increments the generation, so a client still holding an older one can be told
+// apart from the current holder even when both use the same agent name.
+function normalizeClaim(value) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('ATS metadata field "claim" must be an object.');
+  const agent = optionalString(value.agent, 'claim.agent');
+  if (!agent || !agent.trim()) throw new Error('ATS metadata field "claim.agent" is required.');
+  const claimedAt = isoDate(value.claimedAt, 'claim.claimedAt');
+  if (!claimedAt) throw new Error('ATS metadata field "claim.claimedAt" is required.');
+  const generation = value.generation === undefined ? 1 : value.generation;
+  if (!Number.isInteger(generation) || generation < 1) throw new Error('ATS metadata field "claim.generation" must be a positive integer.');
+  return {
+    agent: agent.trim(),
+    claimedAt,
+    ...(isoDate(value.expiresAt, 'claim.expiresAt') ? { expiresAt: value.expiresAt } : {}),
+    generation,
+  };
+}
+
 export function normalizeTaskMetadata(value = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('ATS metadata must be a JSON object.');
@@ -201,6 +225,7 @@ export function normalizeTaskMetadata(value = {}) {
   if (!HIERARCHY_KINDS.includes(hierarchyKind)) {
     throw new Error(`ATS hierarchy kind must be one of: ${HIERARCHY_KINDS.join(', ')}.`);
   }
+  const claim = normalizeClaim(value.claim);
   return {
     version: TASK_CONTEXT_VERSION,
     intent: {
@@ -227,6 +252,7 @@ export function normalizeTaskMetadata(value = {}) {
     },
     links: (value.links || []).map(normalizeLink),
     references: (value.references || []).map(normalizeReference),
+    ...(claim ? { claim } : {}),
   };
 }
 
@@ -234,11 +260,18 @@ export function normalizeTaskMetadata(value = {}) {
 // deep link (…/#p/<proj>/tasks/<task>) and the generic <scheme>://<proj>/<task>
 // form adapters emit from urlFor(). Returns null when neither matches — such a
 // link stays visible to a human but is not added to the typed-link model.
+function decodeId(value) {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
 function parseRef(url) {
   if (typeof url !== 'string' || !url) return null;
   // TickTick native deep link: …/#p/<projectId>/tasks/<taskId>
   let m = url.match(/#p\/([^/\s]+)\/tasks\/([^/?#\s)]+)/);
-  if (m) return { projectId: m[1], taskId: m[2] };
+  if (m) return { projectId: m[1], taskId: m[2], native: true };
+  // ATS's own fallback form, ids URI-encoded: ats://task/<projectId>/<taskId>
+  m = url.match(/^ats:\/\/task\/([^/?#\s]+)\/([^/?#\s]+)$/);
+  if (m) return { projectId: decodeId(m[1]), taskId: decodeId(m[2]) };
   // Generic adapter deep link ending in …/<projectId>/<taskId>.
   m = url.match(/^[a-z][a-z0-9+.-]*:\/\/(.+)$/i);
   if (!m) return null;
@@ -256,10 +289,10 @@ function parseRelatedSection(text) {
     if (!line) continue;
     const m = line.match(RELATED_LINE_RE);
     if (!m) continue;
-    const [, rawType, title, url] = m;
+    const [, rawType, title, url, idProject, idTask] = m;
     const type = rawType || 'related'; // a bare `- [title](url)` is a related up-link
     if (!LINK_TYPES.includes(type)) continue;
-    const ref = parseRef(url);
+    const ref = idProject ? { projectId: decodeId(idProject), taskId: decodeId(idTask) } : parseRef(url);
     if (!ref) continue;
     links.push({ type, projectId: ref.projectId, taskId: ref.taskId, title: title.trim(), url: url.trim() });
   }
@@ -272,7 +305,11 @@ function renderRelatedSection(links, extras = []) {
     // Prefer the adapter's real deep link; fall back to a parseable ref so a
     // link added without a url (e.g. a direct writeTaskMetadata call) still
     // round-trips its projectId/taskId.
-    const href = link.url || `ats://task/${link.projectId}/${link.taskId}`;
+    const href = link.url || `ats://task/${encodeURIComponent(link.projectId)}/${encodeURIComponent(link.taskId)}`;
+    const parsed = parseRef(href);
+    const ids = parsed && parsed.projectId === link.projectId && parsed.taskId === link.taskId
+      ? ''
+      : ` "ats:${encodeURIComponent(link.projectId)}/${encodeURIComponent(link.taskId)}"`;
     // Bracket chars in the label would break the markdown link, so soften them
     // to parens — keeps the link well-formed and clickable. The URL carries the
     // canonical id, so the display label can be lossy.
@@ -281,7 +318,7 @@ function renderRelatedSection(links, extras = []) {
     // is the meaning, so a label would be noise. Typed links keep their prefix so
     // the relation (and its governance semantics) stays visible and round-trips.
     const prefix = link.type === 'related' ? '' : `${link.type}: `;
-    return `- ${prefix}[${label}](${href})`;
+    return `- ${prefix}[${label}](${href}${ids})`;
   });
   // Add-only: append human-authored rows ATS does not manage, verbatim.
   return `${RELATED_HEADING}\n${[...lines, ...extras].join('\n')}`;
@@ -362,7 +399,7 @@ function mergeLinks(primary, secondary) {
 // zero-dependency emitter/parser covers exactly the shapes ATS writes: nested
 // maps, block sequences of string scalars, booleans, and numbers.
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
-const ATS_FRONTMATTER_KEYS = Object.freeze(['version', 'intent', 'lifecycle', 'security', 'hierarchy']);
+const ATS_FRONTMATTER_KEYS = Object.freeze(['version', 'intent', 'lifecycle', 'security', 'hierarchy', 'claim']);
 
 function needsYamlQuote(s) {
   return s === ''
@@ -510,6 +547,7 @@ function minimalMachine(m) {
   if (Object.keys(lifecycle).length) out.lifecycle = lifecycle;
   if (m.hierarchy.kind && m.hierarchy.kind !== 'unspecified') out.hierarchy = { kind: m.hierarchy.kind };
   if (Object.keys(security).length) out.security = security;
+  if (m.claim) out.claim = { ...m.claim };
   if (Object.keys(out).length === 0) return {};
   // No `version` line in the emitted frontmatter: it reads as noise to both a
   // human and an agent. The schema version is implicit (parse fills it back in
@@ -714,7 +752,10 @@ function taskRef(value, field) {
 function canonicalRef(adapter, projectId, taskId) {
   const url = adapter.urlFor({ projectId, taskId });
   const ref = parseRef(url);
-  return { projectId: ref?.projectId ?? projectId, taskId: ref?.taskId ?? taskId, url };
+  // A native deep link names the backend's canonical ids; any other URL is only
+  // a pointer for people, and the ids stay the ones the adapter reports.
+  if (ref?.native) return { projectId: ref.projectId, taskId: ref.taskId, url };
+  return { projectId, taskId, url };
 }
 
 function linkedRef(adapter, target, type, targetTask, createdAt = new Date().toISOString()) {
@@ -909,7 +950,7 @@ export async function checkTaskAccess(adapter, projectId, taskId, request, optio
 // task. Adapters report completion differently (TickTick: status 'completed' or
 // numeric 2; a generic `completed` flag), so check the shapes we may see and
 // default to "active" when no signal is present (e.g. note tasks, fake adapters).
-function isCompletedTask(task) {
+export function isCompletedTask(task) {
   const status = task?.status;
   return status === 'completed' || status === 2 || status === '2' || task?.completed === true;
 }
@@ -1082,7 +1123,10 @@ export async function relateTask(adapter, source, target, { type = 'related', de
   return { ...result, routedTo: 'related' };
 }
 
-function inspectCorpus(corpus) {
+// The link and lifecycle view of a corpus that graph, hierarchy and ready-work
+// reads share: tasks and parsed metadata by "projectId/taskId", incoming edges,
+// and which tasks a `supersedes` link replaces.
+export function inspectCorpus(corpus) {
   const tasks = new Map();
   const metadata = new Map();
   const errors = [];
@@ -1116,7 +1160,7 @@ function inspectCorpus(corpus) {
   return { tasks, metadata, incoming, supersededBy, errors, errorsByKey };
 }
 
-function lifecycleForKey(key, state) {
+export function lifecycleForKey(key, state) {
   const lifecycle = evaluateLifecycle(state.metadata.get(key) || emptyMetadata(), {
     supersededBy: state.supersededBy.get(key) || [],
   });

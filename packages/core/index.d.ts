@@ -77,7 +77,19 @@ export {
   evaluateTaskHierarchy,
   contextForTask,
 } from './task-context.js';
-export type { LinkType, LifecycleStatus, ContentTrust, HierarchyKind, TaskIntent, TaskLifecycle, TaskHierarchy, TaskSecurity, TaskAccessRequest, TaskAccessDecision, TaskLink, TaskMetadata } from './task-context.js';
+export {
+  parseLease,
+  claimStatus,
+  findDependencyCycle,
+  assertNoDependencyCycle,
+  readyWork,
+  claimTask,
+  renewClaim,
+  releaseClaim,
+  claimNextReady,
+} from './ready-work.js';
+export type { ReadyWork, ReadyItem, HoldReason, HoldCode, ClaimStatus, ClaimResult } from './ready-work.js';
+export type { LinkType, LifecycleStatus, ContentTrust, HierarchyKind, TaskIntent, TaskLifecycle, TaskHierarchy, TaskSecurity, TaskAccessRequest, TaskAccessDecision, TaskLink, TaskMetadata, TaskClaim } from './task-context.js';
 
 export { actionLogPath, recordAction, listActions, snapshotTask, taskHistory, findAction, mostRecentUndoable, revertAction } from './action-ledger.js';
 export type { ActionLedgerEntry, ActionLedgerRecord } from './action-ledger.js';
