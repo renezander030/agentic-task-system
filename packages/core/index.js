@@ -87,6 +87,17 @@ export {
   evaluateTaskHierarchy,
   contextForTask,
 } from './task-context.js';
+export {
+  parseLease,
+  claimStatus,
+  findDependencyCycle,
+  assertNoDependencyCycle,
+  readyWork,
+  claimTask,
+  renewClaim,
+  releaseClaim,
+  claimNextReady,
+} from './ready-work.js';
 export { actionLogPath, resolveActor, verifyLedger, recordAction, listActions, snapshotTask, taskHistory, findAction, mostRecentUndoable, revertAction } from './action-ledger.js';
 export {
   TASK_EVENT_STATE_VERSION,

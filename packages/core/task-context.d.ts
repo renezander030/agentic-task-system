@@ -71,6 +71,14 @@ export interface TaskMetadata {
   hierarchy: TaskHierarchy;
   security: TaskSecurity;
   links: TaskLink[];
+  claim?: TaskClaim;
+}
+
+export interface TaskClaim {
+  agent: string;
+  claimedAt: string;
+  expiresAt?: string;
+  generation: number;
 }
 
 export const TASK_CONTEXT_VERSION: 1;
@@ -80,6 +88,7 @@ export const CONTENT_TRUST_LEVELS: readonly ContentTrust[];
 export const HIERARCHY_KINDS: readonly HierarchyKind[];
 export function normalizeTaskMetadata(value?: Partial<TaskMetadata>): TaskMetadata;
 export function parseTaskMetadata(content?: string): TaskMetadata;
+export function isCompletedTask(task: Partial<Task> & { completed?: boolean; status?: unknown }): boolean;
 export function taskMetadataForRead(task: { content?: string; links?: TaskLink[] }): TaskMetadata;
 export function writeTaskMetadata(content: string, metadata: Partial<TaskMetadata>): string;
 export function evaluateLifecycle(metadata: Partial<TaskMetadata>, options?: { now?: Date | string; supersededBy?: string[] }): TaskLifecycle & { valid: boolean; reasons: string[]; supersededBy: string[]; evaluatedAt: string };

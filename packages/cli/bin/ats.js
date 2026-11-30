@@ -58,6 +58,13 @@ import {
   listTaskReferences,
   relateTask,
   buildTaskGraph,
+  readyWork,
+  claimTask,
+  renewClaim,
+  releaseClaim,
+  claimNextReady,
+  parseLease,
+  assertNoDependencyCycle,
   evaluateTaskHierarchy,
   contextForTask,
   recordAction,
@@ -1004,6 +1011,47 @@ function needsTaskExt(method, sub) {
  * Normalize a body that is about to be written. A body the normalizer cannot
  * restructure without dropping text is written verbatim, with a warning.
  */
+/**
+ * `tasks update --claim|--renew|--release` on an adapter without a native
+ * claim: the claim lives in the task's frontmatter. It passes the same approval
+ * gate as any other write to the task, then records the claim in the ledger.
+ */
+async function portableClaimWrite(adapter, t, op, projectId, taskId) {
+  const agent = args.options.agent || process.env.ATS_AGENT_ID;
+  if (typeof agent !== 'string' || !agent.trim()) throw usageError(`--${op} requires --agent NAME or ATS_AGENT_ID.`);
+  const leaseMs = parseLease(args.options.lease);
+  const generation = args.options.generation === undefined ? undefined : Number(args.options.generation);
+  if (generation !== undefined && (!Number.isInteger(generation) || generation < 1)) throw usageError('--generation must be a positive integer.');
+  const payload = { projectId, taskId, op, agent: agent.trim(), ...(leaseMs ? { leaseMs } : {}), ...(generation !== undefined ? { generation } : {}) };
+  if (args.options['dry-run'] === true) return { dryRun: true, operation: `claim.${op}`, target: { projectId, taskId }, request: payload };
+  let current = null;
+  try { current = await readTask(adapter, t, projectId, taskId, { live: true }); } catch (error) {
+    if (process.env.ATS_REVIEW_ALL === '1') throw error;
+  }
+  const gate = reviewGate('task.claim', current?.task || current, payload);
+  if (gate) return gate;
+  return applyPortableClaim(adapter, payload);
+}
+
+async function applyPortableClaim(adapter, p, audit = {}) {
+  const ref = { projectId: p.projectId, taskId: p.taskId };
+  const options = { agent: p.agent, leaseMs: p.leaseMs, generation: p.generation };
+  const result = p.op === 'release' ? await releaseClaim(adapter, ref, options)
+    : p.op === 'renew' ? await renewClaim(adapter, ref, options)
+      : await claimTask(adapter, ref, options);
+  if (result.action !== 'retained' && result.action !== 'none') {
+    const event = p.op === 'release' ? 'task.claim.released' : p.op === 'renew' ? 'task.claim.renewed' : 'task.claimed';
+    auditCliWrite(event, result.task, ref, {
+      portable: true,
+      action: result.action,
+      ...(result.claim ? { generation: result.claim.generation } : {}),
+      ...(result.claim?.expiresAt ? { expiresAt: result.claim.expiresAt } : {}),
+      ...audit.metadata,
+    }, false, undefined, audit.approvals);
+  }
+  return result;
+}
+
 function conformBody(text) {
   if (hasLiteralNewlineEscapes(text)) {
     console.error('Warning: the body is one line with literal \\n sequences; pass real line breaks (--input FILE, stdin, or $\'...\' quoting).');
@@ -1164,6 +1212,8 @@ async function applyReviewedWrite(item, adapter, t) {
       auditCliWrite(p.patch?.claim === true ? 'task.claimed' : 'task.updated', result, { projectId: p.projectId, taskId: p.taskId }, { fields: Object.keys(p.patch || {}), reviewId: item.id }, false, p.patch?.claim === true ? undefined : before, approvals);
       return result;
     }
+    case 'task.claim':
+      return applyPortableClaim(adapter, p, { metadata: { reviewId: item.id }, approvals });
     case 'task.native-link.added':
     case 'task.native-link.removed':
       return nativeDependencyWrite(adapter, p.action.endsWith('added') ? 'add' : 'remove', p.source, p.target, p.type, { reviewed: true });
@@ -2008,6 +2058,16 @@ async function handleTasks() {
         reminder: args.options.reminder ?? input.reminder,
       };
       setOptionalTaskField(adapter, patch, 'repeat', args.options.repeat ?? input.repeat);
+      const claimOps = ['claim', 'renew', 'release'].filter((op) => args.options[op] === true);
+      if (claimOps.length > 1) throw usageError('Use one of --claim, --renew, --release.');
+      if (claimOps.length === 1 && typeof t?.claim === 'function'
+        && (claimOps[0] !== 'claim' || args.options.lease !== undefined || args.options.generation !== undefined)) {
+        throw usageError('This adapter claims natively; --renew, --release, --lease and --generation apply to adapters without a native claim.');
+      }
+      if (claimOps.length === 1 && typeof t?.claim !== 'function') {
+        if (Object.values(patch).some((value) => value !== undefined) || bodyMode) throw usageError('Claim separately from field updates.');
+        return portableClaimWrite(adapter, t, claimOps[0], up, uid);
+      }
       if (args.options.claim === true) {
         if (typeof t?.claim !== 'function') needsTaskExt('claim', 'update --claim');
         const actor = args.options.agent || process.env.ATS_AGENT_ID;
@@ -2086,8 +2146,28 @@ async function handleTasks() {
       return terminalTaskWrite(args, adapter, t, { operation: 'complete', event: 'task.completed', method: 'complete', advanced: true, observeResult: true });
     case 'delete':
       return terminalTaskWrite(args, adapter, t, { operation: 'delete', event: 'task.deleted', method: 'remove', advanced: false, observeResult: false });
-    case 'ready':
-      return t?.ready ? await t.ready({ limit, projectId: args.options.project }) : needsTaskExt('ready', 'ready');
+    case 'ready': {
+      // A backend with its own dependency engine answers natively; every other
+      // adapter (or --links) computes ready work from the ATS links in task bodies.
+      const portable = typeof t?.ready !== 'function' || args.options.links === true;
+      if (!portable) {
+        if (args.options.claim === true) throw usageError('This adapter computes ready work natively; claim with: ats tasks update PROJECT_ID TASK_ID --claim --agent NAME');
+        return await t.ready({ limit, projectId: args.options.project });
+      }
+      const agent = args.options.agent || process.env.ATS_AGENT_ID;
+      if (args.options.claim === true) {
+        if (!agent) throw usageError('ats tasks ready --claim needs --agent NAME or ATS_AGENT_ID.');
+        const result = await claimNextReady(adapter, { agent, leaseMs: parseLease(args.options.lease), projectId: args.options.project });
+        if (result.claim && result.action !== 'retained') {
+          auditCliWrite('task.claimed', result.task, result.task, { portable: true, generation: result.claim.generation, ...(result.claim.expiresAt ? { expiresAt: result.claim.expiresAt } : {}) });
+        }
+        return result;
+      }
+      const work = await readyWork(adapter, { projectId: args.options.project, agent, includeClaimed: args.options['include-claimed'] === true });
+      const shown = args.options.limit !== undefined ? work.ready.slice(0, limit) : work.ready;
+      const { held, ...rest } = work;
+      return { ...rest, ready: shown, heldCount: held.length, ...(args.options.held === true ? { held } : {}) };
+    }
     case 'find': {
       if (!args.positional[0]) { throw usageError('Usage: ats tasks find QUERY'); }
       const opts = {
@@ -2272,6 +2352,7 @@ async function handleHierarchy() {
   if (args.options['clear-parent']) patch.parent = null;
   else if (parentProjectId) patch.parent = { projectId: parentProjectId, taskId: parentTaskId };
   if (Object.keys(patch).length === 0) throw new Error('Hierarchy set requires --kind, parent options, or --clear-parent.');
+  if (patch.parent) await assertNoDependencyCycle(adapter, { projectId, taskId }, patch.parent, 'parent');
   const result = await setTaskHierarchy(adapter, projectId, taskId, patch);
   auditCliWrite('task.hierarchy.updated', result, { projectId, taskId }, { fields: Object.keys(patch) });
   return result;
@@ -2339,6 +2420,7 @@ async function explicitLinkWrite(adapter, operation) {
     return nativeDependencyWrite(adapter, operation, sourceRef(), targetRef(), args.options.type);
   }
   const adding = operation === 'add';
+  if (adding) await assertNoDependencyCycle(adapter, sourceRef(), targetRef(), args.options.type);
   const current = await listTaskLinks(adapter, sourceProjectId, sourceTaskId);
   const exists = current.links.some((link) => link.type === args.options.type && link.projectId === targetProjectId && link.taskId === targetTaskId);
   const explain = {

@@ -19,8 +19,11 @@
 const STOP = new Set(['the', 'a', 'an', 'to', 'of', 'and', 'or', 'for', 'in', 'on', 'with', 'is', 'it', 'this', 'that', 'at', 'by', 'be']);
 
 function tokenSet(task) {
-  const text = [task.title, task.content, ...(task.tags || [])].filter(Boolean).join(' ').toLowerCase();
-  return new Set((text.match(/[a-z0-9]+/g) || []).filter((t) => t.length > 1 && !STOP.has(t)));
+  // Letters, numbers and combining marks of every script, so a title in German,
+  // Greek or Japanese is compared word by word instead of reduced to fragments
+  // or to nothing.
+  const text = [task.title, task.content, ...(task.tags || [])].filter(Boolean).join(' ').normalize('NFKC').toLowerCase();
+  return new Set((text.match(/[\p{L}\p{N}\p{M}]+/gu) || []).filter((t) => [...t].length > 1 && !STOP.has(t)));
 }
 
 function jaccard(a, b) {

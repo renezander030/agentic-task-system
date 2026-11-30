@@ -542,3 +542,43 @@ test('add-only: a Related link is not pruned when its target later completes', a
   const result = await setTaskIntent(adapter, 'demo', 'plan', { why: 'still relevant' });
   assert.ok(result.metadata.links.some((l) => l.taskId === 'decision'));
 });
+
+test('typed links round-trip on adapters whose deep links do not carry task ids', async () => {
+  const tasks = [
+    { id: 'Work/Write the schema', projectId: 'Work', title: 'Write the schema', content: '' },
+    { id: 'Work/Build the API', projectId: 'Work', title: 'Build the API', content: 'Body.' },
+    { id: '12', projectId: 'octo/repo', title: 'Issue twelve', content: '' },
+  ];
+  const adapter = {
+    listProjects: async () => [{ id: 'Work' }, { id: 'octo/repo' }],
+    listTasksInProject: async (p) => tasks.filter((t) => t.projectId === p),
+    getTask: async (p, id) => ({ ...tasks.find((t) => t.projectId === p && t.id === id) }),
+    updateTask: async (p, id, patch) => {
+      const t = tasks.find((x) => x.projectId === p && x.id === id);
+      Object.assign(t, patch);
+      return { ...t };
+    },
+    urlFor: ({ projectId, taskId }) => (projectId === 'Work'
+      ? `obsidian://open?vault=demo&file=${encodeURIComponent(taskId)}`
+      : `https://github.com/${projectId}/issues/${taskId}`),
+  };
+  const api = { projectId: 'Work', taskId: 'Work/Build the API' };
+  await addTaskLink(adapter, api, { projectId: 'Work', taskId: 'Work/Write the schema' }, 'depends-on');
+  await addTaskLink(adapter, api, { projectId: 'octo/repo', taskId: '12' }, 'evidence');
+  const body = tasks[1].content;
+  assert.match(body, /- depends-on: \[Write the schema\]\(obsidian:\/\/open\?vault=demo&file=Work%2FWrite%20the%20schema "ats:Work\/Work%2FWrite%20the%20schema"\)/);
+  assert.match(body, /- evidence: \[Issue twelve\]\(https:\/\/github\.com\/octo\/repo\/issues\/12 "ats:octo%2Frepo\/12"\)/);
+  const { links } = await listTaskLinks(adapter, 'Work', 'Work/Build the API');
+  assert.deepEqual(links.map((l) => [l.type, l.projectId, l.taskId]), [
+    ['depends-on', 'Work', 'Work/Write the schema'],
+    ['evidence', 'octo/repo', '12'],
+  ]);
+  const graph = await buildTaskGraph(adapter, api, { depth: 1 });
+  assert.equal(graph.edges.length, 2);
+  assert.ok(graph.nodes.every((node) => !node.missing));
+  const removed = await removeTaskLink(adapter, api, { projectId: 'octo/repo', taskId: '12' }, 'evidence');
+  assert.equal(removed.removed, true);
+  // A native #p/…/tasks/… deep link still carries its ids and gets no title.
+  assert.equal(writeTaskMetadata('', { links: [{ type: 'blocks', projectId: 'p1', taskId: 't1', url: 'https://tasks.example/app/#p/p1/tasks/t1' }] }),
+    '## Related\n- blocks: [t1](https://tasks.example/app/#p/p1/tasks/t1)');
+});
