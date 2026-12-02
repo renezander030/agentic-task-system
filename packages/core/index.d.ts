@@ -123,3 +123,15 @@ export {
   formatProgressBenchmark,
 } from './progress-benchmark.js';
 export type { ProgressTaskRef, ProgressEpisode, ProgressEpisodeScore, ProgressBenchmarkReport } from './progress-benchmark.js';
+
+export {
+  OKF_VERSION,
+  AI_MEMORY_SKIPPED_TYPES,
+  parseOkfFrontmatter,
+  readAiMemoryBundle,
+  aiMemoryMarker,
+  newAiMemoryEntries,
+  entriesToNote,
+  writeAiMemoryBundle,
+} from './ai-memory.js';
+export type { AiMemoryEntry } from './ai-memory.js';

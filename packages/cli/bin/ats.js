@@ -123,6 +123,10 @@ import {
   pendingFactProposals,
   askFactsSemantic,
   listEntities,
+  readAiMemoryBundle,
+  newAiMemoryEntries,
+  entriesToNote,
+  writeAiMemoryBundle,
 } from '@reneza/ats-core';
 import { meta as corpusMeta, clear as corpusClear } from '@reneza/ats-core/corpus-cache';
 import { scaffoldAdapter } from '../scaffold.js';
@@ -341,6 +345,9 @@ async function main() {
         break;
       case 'kg':
         result = await handleKg();
+        break;
+      case 'memory':
+        result = await handleMemory();
         break;
       case 'fmt':
         handleFmt();
@@ -653,7 +660,7 @@ async function handleConfig() {
 const COMPLETION_COMMANDS = [
   'setup', 'find', 'dedup', 'open', 'get', 'url', 'links', 'create', 'update', 'workstream', 'hybrid', 'similar',
   'intent', 'promote', 'hierarchy', 'lifecycle', 'link', 'reference', 'relate', 'graph', 'context', 'ledger', 'security', 'events',
-  'doctor', 'status', 'cache', 'bench', 'usage', 'fmt', 'sync', 'adapter', 'init', 'config', 'auth', 'review', 'state', 'history', 'snapshot', 'batch', 'agent-setup', 'garden', 'kg',
+  'doctor', 'status', 'cache', 'bench', 'usage', 'fmt', 'sync', 'adapter', 'init', 'config', 'auth', 'review', 'state', 'history', 'snapshot', 'batch', 'agent-setup', 'garden', 'kg', 'memory',
   'projects', 'tasks', 'notes', 'help', 'completion', 'undo',
 ];
 
@@ -1262,6 +1269,54 @@ function kgGateOutcome(err) {
   if (err.code === 'duplicate') return body;
   console.log(formatOutput(body, args.options.format));
   process.exit(4);
+}
+
+// `ats memory import|export` — ai-memory OKF v0.2 bundles <-> task notes.
+// Import never writes on its own: it routes through `update --append` with
+// --if-match on the body it read, so review gates, the ledger and undo apply.
+async function handleMemory() {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  switch (args.subcommand) {
+    case 'import': {
+      const [dir, project, taskId] = args.positional;
+      if (!dir || !project || !taskId) throw usageError('Usage: ats memory import BUNDLE_DIR PROJECT_ID TASK_ID [--types T1,T2] [--dry-run]');
+      const types = typeof args.options.types === 'string'
+        ? args.options.types.split(',').map((s) => s.trim()).filter(Boolean)
+        : undefined;
+      const entries = readAiMemoryBundle(dir, { types });
+      const adapter = await loadAdapter();
+      const t = adapter.__ext?.tasks;
+      const current = await readTask(adapter, t, project, taskId, { live: true });
+      const task = current?.task || current;
+      if (!task) throw new Error(`Cannot read ${project}/${taskId}.`);
+      const fresh = newAiMemoryEntries(entries, task.content || '');
+      const summary = { bundle: path.resolve(dir), found: entries.length, imported: fresh.length, alreadyPresent: entries.length - fresh.length };
+      const block = entriesToNote(fresh, { source: path.basename(path.resolve(dir)) });
+      if (!block) return { ...summary, changed: false };
+      args.subcommand = 'update';
+      args.positional = [project, taskId];
+      args.options.append = block;
+      args.options['if-match'] = contentHash(task.content || '');
+      return { ...summary, changed: args.options['dry-run'] !== true, write: await handleTasks() };
+    }
+    case 'export': {
+      const [project, taskId] = args.positional;
+      const out = args.options.out;
+      if (!project || !taskId || typeof out !== 'string') throw usageError('Usage: ats memory export PROJECT_ID TASK_ID --out DIR');
+      const adapter = await loadAdapter();
+      const current = await readTask(adapter, adapter.__ext?.tasks, project, taskId, { live: true });
+      const task = current?.task || current;
+      if (!task) throw new Error(`Cannot read ${project}/${taskId}.`);
+      let url;
+      try { url = await adapter.urlFor?.({ projectId: project, taskId }); } catch { url = undefined; }
+      return writeAiMemoryBundle({ ...task, id: task.id || taskId, projectId: task.projectId || project }, out, {
+        ...(typeof url === 'string' && url ? { url } : {}),
+        version: pkg.version,
+      });
+    }
+    default:
+      throw usageError(helpFor('memory'));
+  }
 }
 
 async function handleKg() {
