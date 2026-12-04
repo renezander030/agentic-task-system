@@ -83,6 +83,33 @@ The corpus cache can contain full task records; the query log contains search te
 
 ATS is a good fit when operational context already lives in task systems or connected work tools and agents need ranked, traceable retrieval across them. If clean Markdown is already the complete source of truth and whole-file loading stays small, a file-native workflow may be simpler.
 
+## Task-scoped memory and session-scoped memory
+
+Agent memory tools such as [ai-memory](https://github.com/akitaonrails/ai-memory) are **session-scoped**: hooks capture what each coding-agent session learned, and the next session (or another vendor's agent) recalls it. ATS is **task-scoped**: memory hangs on the unit of work — its notes, decisions, links and proof live on the task in the app you already use, and they stay there after every session that touched it is gone.
+
+| | Session-scoped (ai-memory) | Task-scoped (ATS) |
+| --- | --- | --- |
+| Unit of memory | A session's observations, consolidated per project | One task: notes, intent, typed links, ledger |
+| Written by | Hooks, automatically, as the agent works | Agents and people, on purpose, through the task app |
+| Answers | "What did we learn in this codebase?" | "Where does this piece of work stand, and why?" |
+| Lives in | ai-memory's store and wiki | Your task backend (TickTick, Beads, Obsidian, …) |
+
+The two meet in `ats memory`, over the OKF v0.2 bundle format ai-memory already exports and ingests:
+
+```bash
+# ai-memory → task: append a project's decisions and gotchas to one task's notes
+ai-memory export-okf --project myproject -o myproject.tar.gz
+mkdir myproject && tar -xzf myproject.tar.gz -C myproject
+ats memory import myproject <project> <task> --dry-run   # preview the append
+ats memory import myproject <project> <task>             # add-only; a re-run adds nothing new
+
+# task → ai-memory: hand a task's notes to the next session as a Note page
+ats memory export <project> <task> --out task-bundle
+cp -r task-bundle/notes <ai-memory project wiki dir>/   # its watcher ingests the page
+```
+
+Import writes through `ats update --append` with `--if-match`, so review gates, the action ledger and `ats undo` cover it. Session summaries, lint reports and pending proposals stay out unless named with `--types`.
+
 ## What you get
 
 - **A two-way bus.** The agent reads the task fields an adapter provides; where the adapter supports writes, it writes results back where you'll see them.
@@ -258,6 +285,10 @@ ats kg export --cypher > facts.cypher      # load into LadybugDB / Kùzu, full p
 ats kg export --dialect falkordb           # openCypher for FalkorDB / Neo4j, re-runnable
 ats kg export --graphiti > episodes.jsonl  # Graphiti episodes with the provenance record
 ats kg export --cypher --include-retracted # closed facts too, with tInvalid and who closed them
+
+# Session memory bridge (ai-memory OKF v0.2 bundles)
+ats memory import <bundle-dir> <project> <task> [--types Decision,Gotcha] [--dry-run]
+ats memory export <project> <task> --out <dir>
 ats ledger record <project> <task> --action release.verified --advanced true
 ats ledger list --actor-kind agent --session <id>   # who acted, agent or human, in which session
 ats ledger verify                                   # hash-chained ledger; prints head for --expect-head

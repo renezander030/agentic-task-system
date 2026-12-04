@@ -1,6 +1,11 @@
 
 # Changelog
 
+## 0.21.0 - ai-memory bridge and a retrieval regression pack
+
+- **ai-memory bridge.** `ats memory import BUNDLE PROJECT TASK` appends the concept pages of an unpacked ai-memory OKF v0.2 export (decisions, gotchas, procedures, notes) to one task's notes through `update --append --if-match`; a re-run adds only pages that are new or changed. `ats memory export PROJECT TASK --out DIR` writes the task as an OKF v0.2 bundle ai-memory ingests. The README explains task-scoped memory (ATS) next to session-scoped memory (ai-memory).
+- **Retrieval regression pack.** `packages/core/bench/xerj-recall.js` runs the frozen agent-recall fixture through ATS `find()` and an external agent-memory MCP server and scores Recall@1/5/10, MRR@10 and latency, as a reusable regression check for hybrid RRF retrieval.
+
 ## 0.20.0 - Ready work and claims on every adapter
 
 - **Ready work on every adapter.** `ats tasks ready` now answers on adapters without a dependency engine of their own (TickTick, Notion, Obsidian, OKF, GitHub, Airtable, Google), computed from the ATS links in task bodies: a task waits on its `depends-on` targets and on every task that `blocks` it. `--held` lists each held task with its reasons; `--links` forces this view on Beads. Results carry `complete` and honor `--require-complete`.

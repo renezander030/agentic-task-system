@@ -123,3 +123,13 @@ export {
 } from './progress-benchmark.js';
 export { normalizeTaskBody, hasLiteralNewlineEscapes, contentHash, TRIAGE_TAG } from './task-format.js';
 export { stableDigest, buildReliabilitySnapshot } from './reliability-snapshot.js';
+export {
+  OKF_VERSION,
+  AI_MEMORY_SKIPPED_TYPES,
+  parseOkfFrontmatter,
+  readAiMemoryBundle,
+  aiMemoryMarker,
+  newAiMemoryEntries,
+  entriesToNote,
+  writeAiMemoryBundle,
+} from './ai-memory.js';

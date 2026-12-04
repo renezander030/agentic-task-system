@@ -38,7 +38,7 @@ const VALUE_OPTIONS = new Set([
   'depth', 'max-depth', 'max-nodes', 'restore', 'dir', 'keep', 'dupes',
   'valid-at', 'learned-at', 'status', 'stale-days', 'as-of', 'acknowledge-rejected', 'supersedes', 'object', 'dialect', 'center', 'outcome', 'done-when', 'parent-project',
   'parent-task', 'approval-required', 'valid-from', 'valid-until', 'allow-actions',
-  'allow-resources', 'deny-resources', 'approval-actions', 'lease', 'generation',
+  'allow-resources', 'deny-resources', 'approval-actions', 'lease', 'generation', 'types',
 ]);
 
 export function parseArgs(args) {
@@ -488,6 +488,7 @@ Commands:
   ledger         Record or inspect agent actions and work advancement
   review         Inspect and approve the staging queue for gated writes
   kg             Durable facts beside your tasks (propose, review, ratify)
+  memory         Import ai-memory OKF bundles into task notes, export tasks back
   undo [id]      Reverse the last write (or a named one) from the ledger before-image
   security       Define task trust/resource scope and audit access decisions
   events         Snapshot, poll, or watch observation-only task state changes
@@ -816,6 +817,23 @@ process acting as an agent. Each decision records the deciding actor and note.
 Ids may be unambiguous prefixes. Task writes claim approved items before applying.
 Interrupted items stay applying; failed writes stay failed. Inspect the backend
 before staging a fresh proposal. Changed payloads or target revisions are refused.`;
+}
+
+export function getMemoryHelp() {
+  return `ats memory - Move memory between ai-memory and ATS task notes (OKF v0.2 bundles)
+
+Usage:
+  ats memory import BUNDLE_DIR PROJECT_ID TASK_ID [--types T1,T2] [--dry-run] [--json]
+  ats memory export PROJECT_ID TASK_ID --out DIR [--json]
+
+import   Append the concept pages of an unpacked ai-memory bundle
+         (ai-memory export-okf --project P -o p.tar.gz; tar -xzf p.tar.gz -C DIR)
+         to one task's notes. Add-only: the write goes through ats update --append,
+         and pages already imported (same path and generated.at) are skipped.
+         Default types: all except Session Summary, Lint Report, Pending Note.
+export   Write the task as an OKF v0.2 bundle (index.md + notes/<slug>.md).
+         Copy the notes/ pages into an ai-memory project's wiki directory; its
+         watcher (or ai-memory reindex) ingests them.`;
 }
 
 export function getKgHelp() {
@@ -1264,6 +1282,7 @@ export function helpFor(command) {
     case 'snapshot': return 'Usage: ats snapshot PROJECT_ID TASK_ID [--depth N] [--max-nodes N] [--limit N] [--no-facts]\n\nEmits one content-addressed context + graph snapshot with an explicit completeness verdict.';
     case 'batch': return 'Usage: ats batch FILE|- [--dry-run] [--journal FILE] [--json]\n\nRuns JSON/JSONL create, update, complete, delete, link.add, and link.remove operations with a stable id per item, per-item outcomes, and a resumable journal.';
     case 'kg': return getKgHelp();
+    case 'memory': return getMemoryHelp();
     case 'bench': return getBenchHelp();
     case 'completion': return getCompletionHelp();
     case 'events': return getEventsHelp();
@@ -1283,7 +1302,7 @@ export function helpFor(command) {
 }
 
 /** Every command with its own help text, so the known options come from all of them. */
-export const HELP_COMMANDS = Object.freeze(['auth', 'projects', 'tasks', 'workstream', 'notes', 'adapter', 'open', 'config', 'cache', 'review', 'state', 'history', 'snapshot', 'batch', 'kg', 'bench', 'completion', 'events', 'intent', 'promote', 'hierarchy', 'lifecycle', 'link', 'reference', 'relate', 'graph', 'context', 'ledger', 'security']);
+export const HELP_COMMANDS = Object.freeze(['auth', 'projects', 'tasks', 'workstream', 'notes', 'adapter', 'open', 'config', 'cache', 'review', 'state', 'history', 'snapshot', 'batch', 'kg', 'memory', 'bench', 'completion', 'events', 'intent', 'promote', 'hierarchy', 'lifecycle', 'link', 'reference', 'relate', 'graph', 'context', 'ledger', 'security']);
 
 // Read by handlers but not yet named in any help text.
 const UNDOCUMENTED_OPTIONS = ['next', 'goal'];

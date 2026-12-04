@@ -27,6 +27,10 @@ scripts/.pii-denylist
 .agent-recall-runtime/
 packages/core/bench/agent-recall-results.json
 
+# Optional xerj retrieval pack runtime (downloaded binary, isolated nodes) and run output.
+.xerj-bench-runtime/
+packages/core/bench/xerj-recall-results.json
+
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db
