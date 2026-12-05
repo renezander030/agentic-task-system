@@ -57,10 +57,23 @@ export function idForFile(vaultDir, absFile) {
   return rel.replace(/\.md$/i, '');
 }
 
+/** The deepest part of a path that exists, counting a dangling link as existing. */
+function nearestExisting(target) {
+  for (let current = target; ; current = path.dirname(current)) {
+    try {
+      fs.lstatSync(current);
+      return current;
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR', 'ENAMETOOLONG'].includes(error.code)) throw error;
+    }
+  }
+}
+
 /**
  * Guard against path traversal: throw unless `candidate` resolves to the vault
- * root or a path beneath it. Blocks `../`, leading `/`, and decoded `..%2f` in
- * ids/titles/`file=` links before any fs read or write derived from user input.
+ * root or a path beneath it. Blocks `../`, leading `/`, decoded `..%2f` in
+ * ids/titles/`file=` links, and symlinks that lead outside the vault, before any
+ * fs read or write derived from user input.
  * Returns the resolved absolute path so callers can reuse it.
  */
 export function assertInsideVault(vaultRoot, candidate) {
@@ -68,6 +81,22 @@ export function assertInsideVault(vaultRoot, candidate) {
   const resolved = path.resolve(root, candidate);
   if (resolved !== root && !resolved.startsWith(root + path.sep)) {
     throw new Error(`Path escapes vault: ${candidate}`);
+  }
+  // Check the existing ancestor too: lexical containment alone follows links
+  // outside the vault when reading a note or creating a nested project.
+  const ancestor = nearestExisting(resolved);
+  // A vault that does not exist yet has nothing in it that could lead outside.
+  if (ancestor !== root && !ancestor.startsWith(root + path.sep)) return resolved;
+  let realRoot;
+  let realAncestor;
+  try {
+    realRoot = fs.realpathSync(root);
+    realAncestor = fs.realpathSync(ancestor);
+  } catch (error) {
+    throw new Error(`Unresolved vault path or symlink: ${candidate}`, { cause: error });
+  }
+  if (realAncestor !== realRoot && !realAncestor.startsWith(realRoot + path.sep)) {
+    throw new Error(`Path escapes vault through a symlink: ${candidate}`);
   }
   return resolved;
 }
@@ -209,6 +238,7 @@ export function extractTags(data, body) {
 
 /** Read one .md file into a contract-shaped Task. */
 export function readNote(vaultDir, absFile) {
+  assertInsideVault(vaultDir, absFile);
   const raw = fs.readFileSync(absFile, 'utf8');
   const { data, body } = parseFrontmatter(raw);
   const stat = fs.statSync(absFile);
