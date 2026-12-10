@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -863,7 +863,29 @@ export async function startStdio() {
   console.error(`[ats-mcp ${VERSION}] connected — adapter: ${pkg}`);
 }
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+/**
+ * True when this file is the program Node was started with. npm installs the
+ * `ats-mcp` command as a symlink (or a shim) to this file, so the started path
+ * is resolved to its real file before it is compared with this module's URL.
+ */
+export function isMainModule(argv1 = process.argv[1], moduleUrl = import.meta.url) {
+  if (!argv1) return false;
+  let started = argv1;
+  try {
+    started = fs.realpathSync(argv1);
+  } catch {
+    // keep the path as given
+  }
+  let self = fileURLToPath(moduleUrl);
+  try {
+    self = fs.realpathSync(self);
+  } catch {
+    // keep the path as given
+  }
+  return started === self;
+}
+
+const isMain = isMainModule();
 if (isMain) {
   startStdio().catch((err) => {
     console.error(`[ats-mcp] fatal: ${err?.stack || err}`);

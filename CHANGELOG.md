@@ -1,6 +1,10 @@
 
 # Changelog
 
+## 0.21.1 - The installed ats-mcp command starts the server
+
+- **`ats-mcp` starts when run as an installed command.** The server compared its own path with the path it was started from without resolving symlinks, so `ats-mcp` and `npx @reneza/ats-mcp` (npm's bin link, the command the MCP client configs in the README use) exited at once without serving. The started path is now resolved to its real file first. A test starts the server through a symlink and runs the MCP handshake and tool listing.
+
 ## 0.21.0 - ai-memory bridge and a retrieval regression pack
 
 - **ai-memory bridge.** `ats memory import BUNDLE PROJECT TASK` appends the concept pages of an unpacked ai-memory OKF v0.2 export (decisions, gotchas, procedures, notes) to one task's notes through `update --append --if-match`; a re-run adds only pages that are new or changed. `ats memory export PROJECT TASK --out DIR` writes the task as an OKF v0.2 bundle ai-memory ingests. The README explains task-scoped memory (ATS) next to session-scoped memory (ai-memory).
