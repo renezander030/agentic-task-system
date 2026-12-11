@@ -11,12 +11,13 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createServer } from '../server.js';
-import { loadAdapter } from '../server.js';
+import { loadAdapter, isMainModule } from '../server.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 process.env.ATS_CORPUS_CACHE_DISABLE = '1';
 const actionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-mcp-actions-'));
@@ -468,6 +469,109 @@ export default {
     else process.env.XDG_CONFIG_HOME = oldXdg;
     if (oldAdapter === undefined) delete process.env.ATS_ADAPTER;
     else process.env.ATS_ADAPTER = oldAdapter;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('isMainModule resolves a symlinked start path to this server', () => {
+  const serverPath = fileURLToPath(new URL('../server.js', import.meta.url));
+  const serverUrl = pathToFileURL(serverPath).href;
+  assert.equal(isMainModule(serverPath, serverUrl), true);
+  assert.equal(isMainModule(undefined, serverUrl), false);
+  assert.equal(isMainModule(path.join(os.tmpdir(), 'not-ats-mcp.js'), serverUrl), false);
+});
+
+test('the server starts when launched through a symlinked bin, as npm installs ats-mcp', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-mcp-bin-'));
+  const adapterPath = path.join(dir, 'adapter.mjs');
+  fs.writeFileSync(adapterPath, `
+export default {
+  listProjects: async () => [],
+  listTasksInProject: async () => [],
+  getTask: async () => ({}),
+  createTask: async () => ({}),
+  updateTask: async () => ({}),
+  urlFor: () => 'test://item',
+  authStatus: async () => ({ authenticated: true }),
+  authLogin: async () => ({ instructions: 'none' }),
+};
+`);
+  const link = path.join(dir, 'ats-mcp');
+  try {
+    fs.symlinkSync(fileURLToPath(new URL('../server.js', import.meta.url)), link);
+  } catch (err) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    t.skip(`symlinks unavailable here: ${err.code}`);
+    return;
+  }
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [link],
+    env: { ...process.env, ATS_ADAPTER: pathToFileURL(adapterPath).href },
+    stderr: 'ignore',
+  });
+  const client = new Client({ name: 'bin-test', version: '0.0.0' });
+  try {
+    await client.connect(transport);
+    assert.equal(client.getServerVersion()?.name, 'ats');
+    const { tools } = await client.listTools();
+    assert.ok(tools.length > 0, 'server lists its tools');
+  } finally {
+    await client.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('node_modules/.bin/ats-mcp, laid out as npm installs it, starts the server when run directly', async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('npm writes a .cmd shim on Windows, not a symlink');
+    return;
+  }
+  // npm's layout: node_modules/@reneza/ats-mcp is the package, node_modules/.bin/ats-mcp a relative link to its bin.
+  // The bin is executed itself (its shebang), not passed to node, as an MCP client's "command": "ats-mcp" does.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-mcp-install-'));
+  const scope = path.join(dir, 'node_modules', '@reneza');
+  const bin = path.join(dir, 'node_modules', '.bin');
+  fs.mkdirSync(scope, { recursive: true });
+  fs.mkdirSync(bin, { recursive: true });
+  const adapterPath = path.join(dir, 'adapter.mjs');
+  fs.writeFileSync(adapterPath, `
+export default {
+  listProjects: async () => [],
+  listTasksInProject: async () => [],
+  getTask: async () => ({}),
+  createTask: async () => ({}),
+  updateTask: async () => ({}),
+  urlFor: () => 'test://item',
+  authStatus: async () => ({ authenticated: true }),
+  authLogin: async () => ({ instructions: 'none' }),
+};
+`);
+  const command = path.join(bin, 'ats-mcp');
+  try {
+    fs.symlinkSync(fileURLToPath(new URL('..', import.meta.url)), path.join(scope, 'ats-mcp'), 'dir');
+    fs.symlinkSync(path.join('..', '@reneza', 'ats-mcp', 'server.js'), command);
+  } catch (err) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    t.skip(`symlinks unavailable here: ${err.code}`);
+    return;
+  }
+  const nodeDir = path.dirname(process.execPath);
+  const transport = new StdioClientTransport({
+    command,
+    args: [],
+    env: { ...process.env, PATH: `${nodeDir}${path.delimiter}${process.env.PATH || ''}`,
+      ATS_ADAPTER: pathToFileURL(adapterPath).href },
+    stderr: 'ignore',
+  });
+  const client = new Client({ name: 'bin-install-test', version: '0.0.0' });
+  try {
+    await client.connect(transport);
+    assert.equal(client.getServerVersion()?.name, 'ats');
+    const { tools } = await client.listTools();
+    assert.ok(tools.length > 0, 'server lists its tools');
+  } finally {
+    await client.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
