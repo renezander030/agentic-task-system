@@ -30,11 +30,14 @@ async function probe(run, ms, label) {
  * @param {() => Promise<object>} args.loadAdapter - resolves + imports the active adapter
  * @param {{ pkg: string, origin: string }} args.adapterSource
  * @param {string} args.configPath
+ * @param {number} [args.probeMs=4000] - deadline for each runtime diagnostic
+ * @param {number} [args.importMs=4000] - independent adapter-loading deadline
  * @param {string} args.nodeVersion
  * @returns {Promise<{ ok: boolean, checks: Array<{ id, label, status, detail }> }>}
  */
-export async function runDoctor({ loadAdapter, adapterSource, configPath, nodeVersion, probeMs = 4000 }) {
+export async function runDoctor({ loadAdapter, adapterSource, configPath, nodeVersion, probeMs = 4000, importMs = 4000 }) {
   if (!Number.isFinite(probeMs) || probeMs <= 0) throw new Error('Doctor probe timeout must be positive.');
+  if (!Number.isFinite(importMs) || importMs <= 0) throw new Error('Doctor import timeout must be positive.');
   const checks = [];
   const add = (id, label, result) => checks.push({ id, label, ...result });
 
@@ -48,7 +51,9 @@ export async function runDoctor({ loadAdapter, adapterSource, configPath, nodeVe
 
   let adapter = null;
   try {
-    adapter = await probe(loadAdapter, probeMs, 'Adapter import');
+    // A short service-probe deadline must not turn module-loading latency
+    // into an adapter failure. Keep hanging imports bounded independently.
+    adapter = await probe(loadAdapter, importMs, 'Adapter import');
     add('adapter-load', 'Adapter import', pass(`imported ${adapterSource.pkg}`));
   } catch (e) {
     add('adapter-load', 'Adapter import', fail(e?.message || String(e)));
