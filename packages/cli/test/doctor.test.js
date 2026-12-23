@@ -20,7 +20,7 @@ test('doctor warns for partial retrieval and cannot label it healthy', async () 
 test('doctor bounds hanging import, auth and full-corpus probes', async () => {
   const never = () => new Promise(() => {});
   const start = Date.now();
-  const imported = await runDoctor({ ...options, loadAdapter: never });
+  const imported = await runDoctor({ ...options, importMs: 15, loadAdapter: never });
   assert.equal(imported.ok, false);
   assert.match(imported.checks.find(c => c.id === 'adapter-load').detail, /timed out/);
   const report = await runDoctor({ ...options, loadAdapter: async () => ({ ...adapter, authStatus: never, listProjects: never }) });
@@ -28,4 +28,18 @@ test('doctor bounds hanging import, auth and full-corpus probes', async () => {
   assert.match(report.checks.find(c => c.id === 'auth').detail, /timed out/);
   assert.match(report.checks.find(c => c.id === 'retrieval').detail, /timed out/);
   assert.ok(Date.now() - start < 1000);
+});
+
+test('doctor gives adapter import its own deadline before timing runtime probes', async () => {
+  const report = await runDoctor({
+    ...options,
+    importMs: 200,
+    loadAdapter: async () => {
+      await new Promise(resolve => setTimeout(resolve, 60));
+      return { ...adapter, authStatus: () => new Promise(() => {}) };
+    },
+  });
+  assert.equal(report.ok, true, formatDoctor(report));
+  assert.equal(report.checks.find(c => c.id === 'adapter-load').status, 'pass');
+  assert.match(report.checks.find(c => c.id === 'auth').detail, /timed out/);
 });

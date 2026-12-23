@@ -18,6 +18,7 @@ function fixture(t) {
     import fs from 'node:fs';
     const file = ${JSON.stringify(state)};
     const get = () => JSON.parse(fs.readFileSync(file));
+    if (process.env.TEST_IMPORT_DELAY) await new Promise(resolve => setTimeout(resolve, Number(process.env.TEST_IMPORT_DELAY)));
     export default {
       listProjects: async () => [{ id: 'p1', name: 'Inbox' }],
       listTasksInProject: async () => { if (process.env.TEST_PARTIAL) throw new Error('Project unavailable'); return [get()]; },
@@ -114,12 +115,13 @@ test('doctor strict mode reports warnings as a nonzero result', (t) => {
 
 test('doctor exits after flushing a timed-out probe even when the adapter keeps handles alive', (t) => {
   const { run } = fixture(t);
-  const start = Date.now();
-  const result = run(['doctor', '--require-complete', '--timeout-ms', '30'], { TEST_HANG: '1' });
-  assert.equal(result.status, 2);
+  // Import deliberately takes longer than the runtime probe deadline.
+  // fixture.run already bounds the process, including any leaked handles.
+  const result = run(['doctor', '--require-complete', '--timeout-ms', '30'], { TEST_HANG: '1', TEST_IMPORT_DELAY: '90' });
+  assert.equal(result.status, 2, JSON.stringify(result.data));
+  assert.equal(result.data.checks.find(check => check.id === 'adapter-load').status, 'pass');
   assert.equal(result.data.degraded, true);
   assert.match(result.data.checks.find(check => check.id === 'auth').detail, /timed out/);
-  assert.ok(Date.now() - start < 2000);
 });
 
 

@@ -5,6 +5,7 @@
 
 - **Install the MCP command with its package.** README install steps now include `@reneza/ats-mcp`, which provides `ats-mcp`, alongside the adapter. `@reneza/ats-cli` provides the separate `ats` command.
 - **Missing-adapter guidance.** Starting `ats-mcp` without its selected adapter prints one line naming the package and its install command. Errors inside an installed adapter retain their original diagnostics.
+- **Stable doctor probe deadlines.** `ats doctor --timeout-ms` bounds runtime diagnostics independently of adapter loading. Imports retain a separate four-second deadline, so a short service probe no longer turns module-loading latency into an adapter failure.
 
 ## 0.21.1 - The installed ats-mcp command starts the server
 
