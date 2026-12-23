@@ -1,6 +1,11 @@
 
 # Changelog
 
+## Unreleased
+
+- **Install the MCP command with its package.** README install steps now include `@reneza/ats-mcp`, which provides `ats-mcp`, alongside the adapter. `@reneza/ats-cli` provides the separate `ats` command.
+- **Missing-adapter guidance.** Starting `ats-mcp` without its selected adapter prints one line naming the package and its install command. Errors inside an installed adapter retain their original diagnostics.
+
 ## 0.21.1 - The installed ats-mcp command starts the server
 
 - **`ats-mcp` starts when run as an installed command.** The server compared its own path with the path it was started from without resolving symlinks, so `ats-mcp` and `npx @reneza/ats-mcp` (npm's bin link, the command the MCP client configs in the README use) exited at once without serving. The started path is now resolved to its real file first. A test starts the server through a symlink and runs the MCP handshake and tool listing.

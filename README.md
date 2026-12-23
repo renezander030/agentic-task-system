@@ -19,7 +19,7 @@
 **Two layers, one CLI: tasks and a knowledge graph.** The task layer is record-based on purpose — every entry lives in one backend's projects and fields, and that backend stays authoritative. A record-based layer structurally cannot hold the other thing agents accumulate: durable knowledge **written from any source, about mixed subjects, into one space**. The knowledge-graph layer — **`ats kg`** (kg = knowledge graph) — is ATS's answer to exactly that: subject–predicate–object facts with provenance and temporal validity, proposed by agents from anywhere (a call, a task, a repo, a chat), ratified by a human, and queried in one place no matter which backend the surrounding work lives in. The built-in store is embedded and dependency-free. For a dedicated graph engine, the recommended pairing is **[Graphiti](https://github.com/getzep/graphiti) as the graph database server** and **[LadybugDB](https://github.com/LadybugDB) as the embedded graph database**: `ats kg export --cypher` emits a LadybugDB-loadable script (`--dialect neo4j|falkordb` for the server engines, re-runnable), and `ats kg export --graphiti` emits episode JSONL with the provenance record for a Graphiti ingest pipeline.
 
 ```bash
-npm install -g @reneza/ats-cli @reneza/ats-adapter-ticktick
+npm install -g @reneza/ats-mcp @reneza/ats-cli @reneza/ats-adapter-ticktick
 ats config use ticktick
 ats auth login
 ats find "deployment runbook"
@@ -374,7 +374,7 @@ claude mcp add ats -e ATS_ADAPTER=@reneza/ats-adapter-ticktick -- ats-mcp
 }
 ```
 
-Install the binary on `PATH` first (`npm i -g @reneza/ats-cli`), or use an absolute path to `ats-mcp` if your client does not inherit your shell `PATH`.
+Install the binary and adapter on `PATH` first (`npm i -g @reneza/ats-mcp @reneza/ats-adapter-ticktick`), or use an absolute path to `ats-mcp` if your client does not inherit your shell `PATH`. The `@reneza/ats-cli` package provides the separate `ats` command.
 
 ## Conventions
 

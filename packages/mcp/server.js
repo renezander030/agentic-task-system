@@ -74,6 +74,16 @@ export async function loadAdapter() {
   const configPath = path.join(atsConfigDir(), 'adapter');
   if (!pkg && fs.existsSync(configPath)) pkg = fs.readFileSync(configPath, 'utf8').trim();
   if (!pkg) pkg = '@reneza/ats-adapter-ticktick';
+  // Resolve the adapter itself separately so a missing dependency inside an
+  // installed adapter keeps its original diagnostic.
+  try {
+    import.meta.resolve(pkg);
+  } catch (err) {
+    if (err.code !== 'ERR_MODULE_NOT_FOUND') throw err;
+    const missing = new Error(`Adapter "${pkg}" is not installed. Install it with: npm i -g ${pkg}`);
+    missing.code = 'ATS_ADAPTER_NOT_INSTALLED';
+    throw missing;
+  }
   const mod = await import(pkg);
   return { adapter: validateAdapter(mod.default || mod), pkg };
 }
@@ -888,7 +898,9 @@ export function isMainModule(argv1 = process.argv[1], moduleUrl = import.meta.ur
 const isMain = isMainModule();
 if (isMain) {
   startStdio().catch((err) => {
-    console.error(`[ats-mcp] fatal: ${err?.stack || err}`);
+    console.error(err?.code === 'ATS_ADAPTER_NOT_INSTALLED'
+      ? `[ats-mcp] ${err.message}`
+      : `[ats-mcp] fatal: ${err?.stack || err}`);
     process.exit(1);
   });
 }
