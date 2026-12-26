@@ -29,6 +29,10 @@ ats find "deployment runbook"
 
 Optional: `ATS_OBSIDIAN_VAULT_NAME` overrides the vault name used in `obsidian://` deep links (defaults to the folder name).
 
+## Symlinks
+
+Notes stay inside the vault. Reading, creating or updating a note through a symlink that leads outside the vault, or whose target is missing, is refused with an error. Links whose target is inside the vault work, and the vault folder itself may be a symlink. Listing and search skip symlinks, so a linked note is reachable by its id but not listed twice.
+
 ## Cross-references
 
 `ats links` understands both Obsidian-native forms inside a note body:

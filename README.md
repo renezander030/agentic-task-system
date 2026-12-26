@@ -25,6 +25,8 @@ ats auth login
 ats find "deployment runbook"
 ```
 
+This installs three packages with Node.js and npm: `@reneza/ats-mcp` provides the `ats-mcp` server for MCP clients, `@reneza/ats-cli` the `ats` command, and the adapter connects your task app. For another app, install and select [its adapter](#available-adapters) instead of `ticktick`.
+
 <p align="center">
   <img src="assets/demo-fusion.gif" alt="ats find — one query fused across GitHub, Notion, and TickTick, ranked by RRF" width="760" />
   <br><em>One <code>ats find</code> across <strong>GitHub + Notion + TickTick</strong>. ATS ranks the available retrieval branches with RRF and retains result provenance.</em>
@@ -150,7 +152,7 @@ Backend connectors let an agent reach Notion, GitHub, and task systems, but acce
 | Adapter | Authoritative source | Retrieval or write notes |
 | --- | --- | --- |
 | `ticktick` | TickTick OpenAPI v1 | Keyword/native retrieval works without vectors; optional Qdrant + Ollama add dense retrieval. |
-| `obsidian` | Local Markdown vault | File-native, patch-style writes preserve unknown frontmatter. |
+| `obsidian` | Local Markdown vault | File-native, patch-style writes preserve unknown frontmatter. Since 0.22.0, symlinks that lead outside the vault are refused. |
 | `okf` | Open Knowledge Format Markdown bundle | Local bundle. |
 | `taskmaster` | Local `.taskmaster/tasks/tasks.json` | Repository-local task state. |
 | `beads` | Repository-local Beads via `bd --json` | Dependency-aware local task state. |
@@ -240,6 +242,7 @@ ats find <query> --fresh           # refresh a stale corpus cache before answeri
 ats open <project> <task>          # open any adapter item by explicit ids
 ats context <project> <task>       # task + valid linked/retrieved context
 ats context <project> <task> --brief  # one line per related task and fact, for hooks
+ats context <project> <task> --brief --max-bytes 2000  # the same within 2000 UTF-8 bytes (since 0.22.0); says when lines were left out
 ats link list <project> <task>     # list portable typed links
 ats hybrid <query>                 # dense+sparse retrieval when embeddings exist
 ats similar <id>                   # related items when embeddings exist

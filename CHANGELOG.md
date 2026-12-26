@@ -1,11 +1,13 @@
 
 # Changelog
 
-## Unreleased
+## 0.22.0 - Vault-safe Obsidian notes and a size limit for compact context
 
-- **Install the MCP command with its package.** README install steps now include `@reneza/ats-mcp`, which provides `ats-mcp`, alongside the adapter. `@reneza/ats-cli` provides the separate `ats` command.
-- **Missing-adapter guidance.** Starting `ats-mcp` without its selected adapter prints one line naming the package and its install command. Errors inside an installed adapter retain their original diagnostics.
-- **Stable doctor probe deadlines.** `ats doctor --timeout-ms` bounds runtime diagnostics independently of adapter loading. Imports retain a separate four-second deadline, so a short service probe no longer turns module-loading latency into an adapter failure.
+- **Install steps that include the MCP server.** The README install commands now name every package they need: `@reneza/ats-mcp` for the `ats-mcp` server, `@reneza/ats-cli` for the `ats` command, and the adapter for your task app.
+- **Missing-adapter message.** Starting `ats-mcp` without its selected adapter prints one line that names the package and the command to install it. Errors inside an installed adapter keep their original details.
+- **Doctor deadlines.** `ats doctor --timeout-ms` limits only the checks against your task app. Loading the adapter has its own four-second limit, so a short timeout no longer reports a slow start as a broken adapter.
+- **Obsidian notes stay in the vault.** The Obsidian adapter refuses to read, create or update a note through a symlink that leads outside the vault, or one whose target is missing. Links to places inside the vault keep working, and the vault folder itself may be a link.
+- **Size limit for compact context.** `ats context PROJECT TASK --brief --max-bytes N` keeps the text index within N bytes (at least 64), for session-start hooks with a fixed budget. Lines are kept whole, and the last line says when context was left out.
 
 ## 0.21.1 - The installed ats-mcp command starts the server
 
