@@ -33,6 +33,15 @@ Optional: `ATS_OBSIDIAN_VAULT_NAME` overrides the vault name used in `obsidian:/
 
 Notes stay inside the vault. Reading, creating or updating a note through a symlink that leads outside the vault, or whose target is missing, is refused with an error. Links whose target is inside the vault work, and the vault folder itself may be a symlink. Listing and search skip symlinks, so a linked note is reachable by its id but not listed twice.
 
+This also holds when another program swaps a note or folder for a symlink while ATS is working: the adapter opens the note first, checks where the open file really is, and only then reads or writes that open file. A new note never replaces an existing file.
+
+Linux reports where an open file is. macOS and Windows do not report it to Node.js, so two gaps remain there:
+
+- If a parent folder is swapped while a note is being created, an empty file or an empty folder can be left outside the vault. The check then refuses the note and its text is not written.
+- The adapter compares the open file with the file its name leads to. A program that swaps a folder back and forth several times within that one check can still get past it.
+
+On those systems, do not give programs you distrust write access to the vault folder.
+
 ## Cross-references
 
 `ats links` understands both Obsidian-native forms inside a note body:

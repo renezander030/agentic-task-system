@@ -2579,6 +2579,12 @@ async function handleGraph() {
   });
 }
 
+/** The compact text, with what --require-complete needs to judge it. */
+function compactContext(context, maxBytes) {
+  const text = formatContextBrief(context, { maxBytes });
+  return { __raw: text, completeness: context.completeness, truncated: text !== formatContextBrief(context) };
+}
+
 async function handleContext() {
   const projectId = args.subcommand;
   const taskId = args.positional[0];
@@ -2590,7 +2596,7 @@ async function handleContext() {
   }
   const adapter = await loadAdapter();
   const context = await contextForTask(adapter, { projectId, taskId }, { limit: parseInt(args.options.limit) || 8 });
-  if (args.options['no-facts']) return args.options.brief === true ? { __raw: formatContextBrief(context, { maxBytes }) } : context;
+  if (args.options['no-facts']) return args.options.brief === true ? compactContext(context, maxBytes) : context;
   // Two layers, one bundle: the ratified facts about this task ride along with
   // the linked and retrieved tasks — proposed from the task first, then the
   // best lexical matches on its title and intent.
@@ -2602,7 +2608,7 @@ async function handleContext() {
     domain: args.options.domain,
     limit: parseInt(args.options['facts-limit']) || 5,
   });
-  return args.options.brief === true ? { __raw: formatContextBrief(context, { maxBytes }) } : context;
+  return args.options.brief === true ? compactContext(context, maxBytes) : context;
 }
 
 async function handleLedger() {

@@ -1366,14 +1366,14 @@ export function formatContextBrief(context, { maxBytes } = {}) {
   }
   const lines = [];
   const task = context?.task || {};
-  lines.push(`Task: ${brief(task.title) || '(untitled)'} [${task.projectId || '?'}/${task.id || '?'}]${trustNote(context?.security)}`);
+  lines.push(`Task: ${brief(task.title) || '(untitled)'} [${brief(task.projectId) || '?'}/${brief(task.id) || '?'}]${trustNote(context?.security)}`);
   if (context?.intent?.outcome) lines.push(`Outcome: ${brief(context.intent.outcome)}`);
   const items = context?.context || [];
   const counts = context?.counts || {};
   lines.push(`Related: ${items.length}${counts.excluded ? ` (${counts.excluded} excluded)` : ''}`);
   for (const item of items) {
     const linked = (item.provenance || []).some((entry) => entry.kind === 'typed-link');
-    lines.push(`- ${brief(item.task?.title) || '(untitled)'} [${item.task?.projectId}/${item.task?.id}] ${linked ? 'linked' : 'discovered'}${trustNote(item.security)}`);
+    lines.push(`- ${brief(item.task?.title) || '(untitled)'} [${brief(item.task?.projectId)}/${brief(item.task?.id)}] ${linked ? 'linked' : 'discovered'}${trustNote(item.security)}`);
   }
   const facts = [...(context?.facts?.linked || []), ...(context?.facts?.related || [])];
   if (facts.length) {

@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createInside, isWithin, listInside, readInside, updateInside } from './vault-file.js';
 
 /** Resolve ~/.config/ats, falling back to legacy ~/.config/akb if present. */
 function atsConfigDir() {
@@ -73,20 +74,21 @@ function nearestExisting(target) {
  * Guard against path traversal: throw unless `candidate` resolves to the vault
  * root or a path beneath it. Blocks `../`, leading `/`, decoded `..%2f` in
  * ids/titles/`file=` links, and symlinks that lead outside the vault, before any
- * fs read or write derived from user input.
+ * fs read or write derived from user input. The name can change afterwards, so
+ * reads and writes go through vault-file.js, which checks the opened file itself.
  * Returns the resolved absolute path so callers can reuse it.
  */
 export function assertInsideVault(vaultRoot, candidate) {
   const root = path.resolve(vaultRoot);
   const resolved = path.resolve(root, candidate);
-  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+  if (!isWithin(root, resolved)) {
     throw new Error(`Path escapes vault: ${candidate}`);
   }
   // Check the existing ancestor too: lexical containment alone follows links
   // outside the vault when reading a note or creating a nested project.
   const ancestor = nearestExisting(resolved);
   // A vault that does not exist yet has nothing in it that could lead outside.
-  if (ancestor !== root && !ancestor.startsWith(root + path.sep)) return resolved;
+  if (!isWithin(root, ancestor)) return resolved;
   let realRoot;
   let realAncestor;
   try {
@@ -95,7 +97,7 @@ export function assertInsideVault(vaultRoot, candidate) {
   } catch (error) {
     throw new Error(`Unresolved vault path or symlink: ${candidate}`, { cause: error });
   }
-  if (realAncestor !== realRoot && !realAncestor.startsWith(realRoot + path.sep)) {
+  if (!isWithin(realRoot, realAncestor)) {
     throw new Error(`Path escapes vault through a symlink: ${candidate}`);
   }
   return resolved;
@@ -121,17 +123,17 @@ export function deepLink(vaultDir, taskId) {
 }
 
 /** Recursively yield every .md file, skipping dot-folders (.obsidian, .git, .trash). */
-function* walk(dir) {
+function* walk(vaultDir, dir = vaultDir) {
   let entries;
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
+    entries = listInside(vaultDir, dir);
   } catch {
     return;
   }
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue;
     const abs = path.join(dir, entry.name);
-    if (entry.isDirectory()) yield* walk(abs);
+    if (entry.isDirectory()) yield* walk(vaultDir, abs);
     else if (entry.isFile() && /\.md$/i.test(entry.name)) yield abs;
   }
 }
@@ -238,10 +240,11 @@ export function extractTags(data, body) {
 
 /** Read one .md file into a contract-shaped Task. */
 export function readNote(vaultDir, absFile) {
-  assertInsideVault(vaultDir, absFile);
-  const raw = fs.readFileSync(absFile, 'utf8');
+  return toTask(vaultDir, absFile, readInside(vaultDir, absFile));
+}
+
+function toTask(vaultDir, absFile, { raw, stat }) {
   const { data, body } = parseFrontmatter(raw);
-  const stat = fs.statSync(absFile);
   const id = idForFile(vaultDir, absFile);
   const filename = path.basename(absFile).replace(/\.md$/i, '');
   const title = (typeof data.title === 'string' && data.title) || filename;
@@ -274,44 +277,42 @@ function normalizeTags(tags) {
   return [];
 }
 
+function* freeNames(base) {
+  yield `${base}.md`;
+  for (let n = 2; ; n += 1) yield `${base} ${n}.md`;
+}
+
 /** Create a new note from a TaskInput; returns the resulting Task. */
 export function writeNote(vaultDir, input = {}) {
   const project = input.projectId && input.projectId !== '.' ? input.projectId : '';
   const dirAbs = project ? path.join(vaultDir, ...project.split('/')) : vaultDir;
   assertInsideVault(vaultDir, dirAbs); // projectId is user input — keep it in the vault
-  fs.mkdirSync(dirAbs, { recursive: true });
-
-  const base = sanitizeFilename(input.title) || 'untitled';
-  let name = base;
-  let n = 1;
-  while (fs.existsSync(path.join(dirAbs, `${name}.md`))) name = `${base} ${++n}`;
-  const abs = path.join(dirAbs, `${name}.md`);
-  assertInsideVault(vaultDir, abs);
+  fs.mkdirSync(vaultDir, { recursive: true });
 
   const fm = {};
   const tags = normalizeTags(input.tags);
   if (tags.length) fm.tags = tags;
   if (input.dueDate) fm.due = input.dueDate;
   const front = serializeFrontmatter(fm);
-  fs.writeFileSync(abs, `${front}${input.content || ''}`);
-  return readNote(vaultDir, abs);
+  const base = sanitizeFilename(input.title) || 'untitled';
+  const created = createInside(vaultDir, dirAbs, freeNames(base), `${front}${input.content || ''}`);
+  return toTask(vaultDir, created.file, created);
 }
 
 /** Patch an existing note in place (no file rename → stable id); returns the Task. */
 export function patchNote(vaultDir, taskId, patch = {}) {
   const abs = fileForId(vaultDir, taskId);
   if (!fs.existsSync(abs)) throw new Error(`No note "${taskId}" to update in vault`);
-  const raw = fs.readFileSync(abs, 'utf8');
-  const { data, body } = parseFrontmatter(raw);
-
   const updates = {};
   if (patch.title !== undefined) updates.title = patch.title;
   if (patch.tags !== undefined) updates.tags = normalizeTags(patch.tags);
   if (patch.dueDate !== undefined) updates.due = patch.dueDate;
-  const newBody = patch.content !== undefined ? patch.content : body;
 
-  const patched = patchFrontmatterBlock(raw, updates, renderInlineEntry);
-  const front = patched ? patched.block : serializeFrontmatter({ ...data, ...updates });
-  fs.writeFileSync(abs, `${front}${newBody}`);
-  return readNote(vaultDir, abs);
+  const updated = updateInside(vaultDir, abs, (raw) => {
+    const { data, body } = parseFrontmatter(raw);
+    const patched = patchFrontmatterBlock(raw, updates, renderInlineEntry);
+    const front = patched ? patched.block : serializeFrontmatter({ ...data, ...updates });
+    return `${front}${patch.content !== undefined ? patch.content : body}`;
+  });
+  return toTask(vaultDir, abs, updated);
 }
