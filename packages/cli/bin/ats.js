@@ -2589,10 +2589,11 @@ async function handleContext() {
   const projectId = args.subcommand;
   const taskId = args.positional[0];
   if (!projectId || !taskId) { throw usageError('Usage: ats context PROJECT_ID TASK_ID [--limit N] [--no-facts] [--facts-limit N] [--domain D] [--brief] [--max-bytes N]'); }
-  const maxBytes = args.options['max-bytes'] === undefined ? undefined : Number(args.options['max-bytes']);
+  const limit = args.options['max-bytes'];
+  const maxBytes = limit === undefined ? undefined : /^[0-9]+$/.test(limit) ? Number(limit) : NaN;
   if (maxBytes !== undefined) {
     if (args.options.brief !== true) throw usageError('--max-bytes requires --brief.');
-    if (!Number.isSafeInteger(maxBytes) || maxBytes < 64) throw usageError('--max-bytes must be an integer of at least 64.');
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 64) throw usageError('--max-bytes must be an integer of at least 64, in plain digits.');
   }
   const adapter = await loadAdapter();
   const context = await contextForTask(adapter, { projectId, taskId }, { limit: parseInt(args.options.limit) || 8 });

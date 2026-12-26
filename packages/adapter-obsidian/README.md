@@ -31,16 +31,17 @@ Optional: `ATS_OBSIDIAN_VAULT_NAME` overrides the vault name used in `obsidian:/
 
 ## Symlinks
 
-Notes stay inside the vault. Reading, creating or updating a note through a symlink that leads outside the vault, or whose target is missing, is refused with an error. Links whose target is inside the vault work, and the vault folder itself may be a symlink. Listing and search skip symlinks, so a linked note is reachable by its id but not listed twice.
+The adapter does not follow symlinks out of the vault. Reading or updating a note through a symlink that leads outside the vault, or whose target is missing, is refused with an error, and so is creating a note in a folder reached that way. If the title of a new note is already taken, by a note or by any link, the new note gets the next free name and nothing is replaced. Links whose target is inside the vault work, and the vault folder itself may be a symlink. Listing and search skip symlinks, so a linked note is reachable by its id but not listed twice. Hard links are not detected.
 
-This also holds when another program swaps a note or folder for a symlink while ATS is working: the adapter opens the note first, checks where the open file really is, and only then reads or writes that open file. A new note never replaces an existing file.
+A note is checked after it is opened, so one that was swapped for a link leading outside just before that is not read or changed, except as described below.
 
-Linux reports where an open file is. macOS and Windows do not report it to Node.js, so two gaps remain there:
+Limits, when another program moves or swaps things while ATS is working:
 
-- If a parent folder is swapped while a note is being created, an empty file or an empty folder can be left outside the vault. The check then refuses the note and its text is not written.
-- The adapter compares the open file with the file its name leads to. A program that swaps a folder back and forth several times within that one check can still get past it.
+- **On every system:** if a folder is moved out of the vault while a note is being created in it, an empty file or empty folder can be left at its new place. The creation is then refused.
+- **On every system:** a note that is moved out of the vault after its check, alone or with its folder, is still read, and an update or the text of a new note is still written, at its new place.
+- **On macOS and Windows,** and on Linux without `/proc`, Node.js cannot ask where an open file is, so the adapter compares it with the file its name leads to. A folder swapped for a link during creation can also leave an empty file or folder outside, and a program that swaps a folder back and forth within one check can get past it.
 
-On those systems, do not give programs you distrust write access to the vault folder.
+Do not give programs you distrust write access to the vault folder.
 
 ## Cross-references
 

@@ -66,6 +66,9 @@ function nearestExisting(target) {
       return current;
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR', 'ENAMETOOLONG'].includes(error.code)) throw error;
+      if (path.dirname(current) === current) {
+        throw new Error(`Obsidian vault not reachable: ${current} does not exist (looking for ${target})`, { cause: error });
+      }
     }
   }
 }

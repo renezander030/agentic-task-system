@@ -440,3 +440,30 @@ test('listing, search and refresh leave out notes linked from outside the vault'
     await assert.rejects(adapter.__ext.notes.get('secret'), /No note matching/);
   } finally { cleanup(dir); cleanup(outside); }
 });
+
+test('a vault on a missing drive ends with a clear error', () => {
+  const original = fs.lstatSync;
+  let looks = 0;
+  fs.lstatSync = () => {
+    looks += 1;
+    if (looks > 1000) throw new Error('still looking after 1000 steps');
+    throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+  };
+  try {
+    assert.throws(() => vault.assertInsideVault('/missing/vault', '/missing/vault/note.md'), /vault not reachable/);
+  } finally { fs.lstatSync = original; }
+});
+
+test('a title taken by a link that leads outside or nowhere gets the next free name', async () => {
+  const dir = makeVault();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-outside-'));
+  try {
+    fs.writeFileSync(path.join(outside, 'own.md'), 'outside marker');
+    fs.symlinkSync(path.join(outside, 'own.md'), path.join(dir, 'Taken.md'));
+    fs.symlinkSync(path.join(outside, 'absent.md'), path.join(dir, 'Loose.md'));
+    assert.equal((await adapter.createTask({ title: 'Taken', content: 'new' })).id, 'Taken 2');
+    assert.equal((await adapter.createTask({ title: 'Loose', content: 'new' })).id, 'Loose 2');
+    assert.equal(fs.readFileSync(path.join(outside, 'own.md'), 'utf8'), 'outside marker');
+    assert.deepEqual(fs.readdirSync(outside), ['own.md']);
+  } finally { cleanup(dir); cleanup(outside); }
+});

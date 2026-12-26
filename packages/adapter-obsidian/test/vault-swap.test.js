@@ -42,6 +42,11 @@ function setup(t) {
     outside,
     swapNote: () => link(path.join(outside, 'note.md'), path.join(root, 'note.md')),
     swapFolder: () => link(outside, path.join(root, 'sub')),
+    // The folder or note itself leaves the vault, with a link left in its place.
+    moveOut: (name) => {
+      fs.renameSync(path.join(root, name), path.join(outside, `moved-${name}`));
+      fs.symlinkSync(path.join(outside, `moved-${name}`), path.join(root, name));
+    },
     outsideUnchanged: () => {
       assert.equal(fs.readFileSync(path.join(outside, 'note.md'), 'utf8'), 'outside secret');
       assert.deepEqual(fs.readdirSync(outside).sort(), ['hidden', 'note.md']);
@@ -206,6 +211,44 @@ for (const mode of ['system path', 'file identity']) {
       fs.unlinkSync(path.join(v.root, 'note.md'));
       fs.renameSync(path.join(v.root, 'note.md.moved'), path.join(v.root, 'note.md'));
     }
+  });
+
+  // The next four pin the limits the README names; they hold on every system.
+  test(`${mode}: limit: a folder moved outside before a new folder is made keeps an empty folder`, async (t) => {
+    const v = prepare(t);
+    const done = swapAt(t, 'before', 'mkdirSync', (target) => target.endsWith('/new'), () => v.moveOut('sub'));
+    await assert.rejects(adapter.createTask({ projectId: 'sub/new', title: 'Fresh', content: 'private text' }), REFUSED);
+    done();
+    assert.deepEqual(fs.readdirSync(path.join(v.outside, 'moved-sub')).sort(), ['new', 'note.md']);
+    assert.deepEqual(fs.readdirSync(path.join(v.outside, 'moved-sub', 'new')), []);
+  });
+
+  test(`${mode}: limit: a folder moved outside before the note is made keeps an empty file`, async (t) => {
+    const v = prepare(t);
+    const done = swapBeforeOpen(t, isFresh, () => v.moveOut('sub'));
+    await assert.rejects(adapter.createTask({ projectId: 'sub', title: 'Fresh', content: 'private text' }), REFUSED);
+    done();
+    assert.equal(fs.readFileSync(path.join(v.outside, 'moved-sub', 'Fresh.md'), 'utf8'), '');
+  });
+
+  test(`${mode}: limit: a note moved outside after its check is written at its new place`, async (t) => {
+    const v = prepare(t);
+    const update = swapAt(t, 'before', 'writeSync', () => true, () => v.moveOut('note.md'));
+    await adapter.updateTask('.', 'note', { content: 'changed' });
+    update();
+    assert.equal(fs.readFileSync(path.join(v.outside, 'moved-note.md'), 'utf8'), 'changed');
+    const create = swapAt(t, 'before', 'writeSync', () => true, () => v.moveOut('Fresh.md'));
+    await adapter.createTask({ title: 'Fresh', content: 'new text' });
+    create();
+    assert.equal(fs.readFileSync(path.join(v.outside, 'moved-Fresh.md'), 'utf8'), 'new text');
+    assert.equal(fs.readFileSync(path.join(v.outside, 'note.md'), 'utf8'), 'outside secret');
+  });
+
+  test(`${mode}: limit: a note moved outside after its check is still read`, async (t) => {
+    const v = prepare(t);
+    const done = swapAt(t, 'before', 'readFileSync', (target) => /^\d+$/.test(target), () => v.moveOut('note.md'));
+    assert.equal((await adapter.getTask('.', 'note')).content, 'inside');
+    done();
   });
 
   test(`${mode}: ordinary work, inside links and a linked root behave as before`, async (t) => {

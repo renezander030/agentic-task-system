@@ -152,7 +152,7 @@ Backend connectors let an agent reach Notion, GitHub, and task systems, but acce
 | Adapter | Authoritative source | Retrieval or write notes |
 | --- | --- | --- |
 | `ticktick` | TickTick OpenAPI v1 | Keyword/native retrieval works without vectors; optional Qdrant + Ollama add dense retrieval. |
-| `obsidian` | Local Markdown vault | File-native, patch-style writes preserve unknown frontmatter. Since 0.22.0, symlinks that lead outside the vault are refused; the [adapter README](packages/adapter-obsidian/README.md#symlinks) names two remaining gaps on macOS and Windows. |
+| `obsidian` | Local Markdown vault | File-native, patch-style writes preserve unknown frontmatter. Since 0.22.0, symlinks that lead outside the vault are not followed; the [adapter README](packages/adapter-obsidian/README.md#symlinks) names the limits. |
 | `okf` | Open Knowledge Format Markdown bundle | Local bundle. |
 | `taskmaster` | Local `.taskmaster/tasks/tasks.json` | Repository-local task state. |
 | `beads` | Repository-local Beads via `bd --json` | Dependency-aware local task state. |

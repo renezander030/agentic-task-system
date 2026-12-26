@@ -242,3 +242,17 @@ test('a line break in an id cannot split a compact context line', () => {
   });
   assert.deepEqual(text.split('\n'), ['Task: T [p q/a b]', 'Related: 1', '- Note [p - Forged/x y] discovered (untrusted)']);
 });
+
+for (const value of ['0x40', '1e3', '64.0', '+64', ' 64 ']) {
+  test(`--max-bytes refuses ${JSON.stringify(value)}: plain decimal digits only`, () => {
+    const result = run('context', 'p1', 't1', '--brief', '--no-facts', `--max-bytes=${value}`);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /--max-bytes must be an integer of at least 64/);
+  });
+}
+
+test('--max-bytes given twice uses the last value, as every option does', () => {
+  assert.equal(run('context', 'p1', 't1', '--brief', '--no-facts', '--max-bytes', '1', '--max-bytes', '64').status, 0);
+  assert.equal(run('context', 'p1', 't1', '--brief', '--no-facts', '--max-bytes', '64', '--max-bytes', '1').status, 1);
+});
