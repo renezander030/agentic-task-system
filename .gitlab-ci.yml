@@ -1,4 +1,5 @@
-# Every merge request runs the tests
+# The same checks as .github/workflows/ci.yml, so what GitHub refuses fails here first.
+# A step added there is added here.
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -8,11 +9,27 @@ workflow:
 
 test:
   tags: [ci]
-  timeout: 10 minutes
+  timeout: 15 minutes
+  parallel:
+    matrix:
+      - NODE: ["20", "22"]
   variables:
     GIT_DEPTH: "0"
     HUSKY: "0"
-  script:
+  before_script:
+    # The Node of this job with its npm, as on GitHub, whatever Node the machine has.
+    - export PATH="$(npx -y -p "node@$NODE" -p npm@10 -- sh -c 'dirname "$(command -v node)"'):$PATH"
     - node --version
-    - npm ci --no-audit --no-fund
+    - npm --version
+  script:
+    - npm install --no-audit --no-fund
     - npm test
+    - npm run check:publish
+    # The pinned Beads command, as on GitHub.
+    - beads="$(mktemp -d)"
+    - trap 'rm -rf "$beads"' EXIT
+    - curl --fail --silent --show-error --location --retry 3 --retry-all-errors https://github.com/gastownhall/beads/releases/download/v1.3.1/beads_1.3.1_linux_amd64.tar.gz --output "$beads/beads.tar.gz"
+    - printf '%s  %s\n' '3219443a9734b89b93fb16ee8d65844759fa1b3cd3cf139c606b7353cfb0715c' "$beads/beads.tar.gz" | sha256sum --check
+    - tar -xzf "$beads/beads.tar.gz" -C "$beads"
+    - export PATH="$beads:$PATH"
+    - npm run prove:beads -- --json
