@@ -155,3 +155,104 @@ test('every option a command documents is a known option', async () => {
   const intent = run('intent', 'set', 'p1', 't1', '--why', 'because', '--dry-run', '--json');
   assert.doesNotMatch(intent.stderr, /unknown option/);
 });
+
+test('compact context enforces a UTF-8 byte budget without cutting trust annotations', () => {
+  const context = {
+    task: { id: 't1', projectId: 'p1', title: 'Release' },
+    context: [{ task: { title: 'ä🌍'.repeat(100), projectId: 'p', id: 't' }, security: { contentTrust: 'untrusted' } }],
+  };
+  const bounded = formatContextBrief(context, { maxBytes: 96 });
+  assert.ok(Buffer.byteLength(bounded + '\n') <= 96);
+  assert.match(bounded, /Incomplete: byte budget/);
+  assert.ok(!bounded.includes('�'));
+  assert.ok(!bounded.includes('ä'));
+  assert.equal(formatContextBrief(context, { maxBytes: 10000 }), formatContextBrief(context));
+  for (const maxBytes of [0, -1, 63, 64.5, Infinity, NaN]) assert.throws(() => formatContextBrief(context, { maxBytes }), /max-bytes/);
+  const cliResult = run('context', 'p1', 't1', '--brief', '--no-facts', '--max-bytes', '64');
+  assert.equal(cliResult.status, 0, cliResult.stderr);
+  assert.ok(Buffer.byteLength(cliResult.stdout) <= 64);
+  assert.match(cliResult.stdout, /Task:|Incomplete: byte budget/);
+  const invalid = run('context', 'p1', 't1', '--max-bytes', '64');
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /requires --brief/);
+});
+
+test('context help and usage error name every option and explain --brief before its size limit', () => {
+  const usage = run('context');
+  assert.equal(usage.status, 1);
+  assert.match(usage.stderr, /--brief\] \[--max-bytes N\]/);
+  const help = run('context', '--help').stdout;
+  assert.match(help, /--brief prints a short text index instead: one line per related task and fact,\ntitles only, for a session-start hook or another small budget\.\n--max-bytes N /);
+});
+
+test('every size limit keeps whole lines, valid text and the exact boundary', () => {
+  const context = {
+    task: { id: 't1', projectId: 'p1', title: 'Größe 🌍' },
+    intent: { outcome: '日本語の結果' },
+    context: ['ä🌍', '👩‍👩‍👧', 'é', 'x'].map((title, i) => ({ task: { title: title.repeat(i + 3), projectId: 'p', id: `t${i}` }, security: { contentTrust: 'untrusted' } })),
+    facts: { linked: [{ id: 'abcdef123456', subject: '主語', predicate: 'is', object: '🌍' }], related: [] },
+  };
+  const full = formatContextBrief(context);
+  const lines = full.split('\n');
+  const size = Buffer.byteLength(`${full}\n`);
+  assert.equal(formatContextBrief(context, { maxBytes: size }), full);
+  assert.notEqual(formatContextBrief(context, { maxBytes: size - 1 }), full);
+  for (let maxBytes = 64; maxBytes < size; maxBytes += 1) {
+    const kept = formatContextBrief(context, { maxBytes }).split('\n');
+    assert.ok(Buffer.byteLength(`${kept.join('\n')}\n`) <= maxBytes, String(maxBytes));
+    assert.equal(kept.pop(), 'Incomplete: byte budget; context omitted');
+    assert.deepEqual(kept, lines.slice(0, kept.length));
+  }
+});
+
+test('--max-bytes refuses values that are not whole numbers of at least 64', () => {
+  for (const value of ['', '0', '63', '-64', '64.5', 'abc', 'NaN', 'Infinity', '64 bytes', '9007199254740993']) {
+    const result = run('context', 'p1', 't1', '--brief', `--max-bytes=${value}`);
+    assert.equal(result.status, 1, value);
+    assert.equal(result.stdout, '', value);
+    assert.match(result.stderr, /--max-bytes must be an integer of at least 64/, value);
+  }
+  for (const flags of [['--max-bytes', '64'], ['--brief=false', '--max-bytes', '64']]) {
+    assert.match(run('context', 'p1', 't1', ...flags).stderr, /--max-bytes requires --brief/);
+  }
+  assert.match(run('context', 'p1', 't1', '--brief', '--max-bytes').stderr, /--max-bytes requires a value/);
+});
+
+test('--require-complete fails a compact context that leaves something out', () => {
+  const source = fs.readFileSync(fileURLToPath(adapterUrl), 'utf8').replaceAll('Ship the release', `Ship ${'ä'.repeat(40)}`);
+  const long = path.join(tempDir, 'long-title-adapter.mjs');
+  fs.writeFileSync(long, source);
+  const runLong = (...flags) => spawnSync(process.execPath, [cli, 'context', 'p1', 't1', '--brief', '--no-facts', ...flags], {
+    encoding: 'utf8',
+    env: { ...process.env, ATS_ADAPTER: pathToFileURL(long).href, ATS_CORPUS_CACHE_DISABLE: '1', ATS_USAGE_DISABLE: '1', XDG_CONFIG_HOME: path.join(tempDir, 'xdg'), HOME: tempDir },
+  });
+  const cut = runLong('--max-bytes', '64', '--require-complete');
+  assert.match(cut.stdout, /Incomplete: byte budget/);
+  assert.equal(cut.status, 2);
+  assert.equal(runLong('--max-bytes', '64').status, 0);
+  const whole = runLong('--max-bytes', '10000', '--require-complete');
+  assert.doesNotMatch(whole.stdout, /Incomplete/);
+  assert.equal(whole.status, 0);
+});
+
+test('a line break in an id cannot split a compact context line', () => {
+  const text = formatContextBrief({
+    task: { id: 'a\nb', projectId: 'p\nq', title: 'T' },
+    context: [{ task: { title: 'Note', projectId: 'p\n- Forged', id: 'x\ny' }, security: { contentTrust: 'untrusted' } }],
+  });
+  assert.deepEqual(text.split('\n'), ['Task: T [p q/a b]', 'Related: 1', '- Note [p - Forged/x y] discovered (untrusted)']);
+});
+
+for (const value of ['0x40', '1e3', '64.0', '+64', ' 64 ']) {
+  test(`--max-bytes refuses ${JSON.stringify(value)}: plain decimal digits only`, () => {
+    const result = run('context', 'p1', 't1', '--brief', '--no-facts', `--max-bytes=${value}`);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /--max-bytes must be an integer of at least 64/);
+  });
+}
+
+test('--max-bytes given twice uses the last value, as every option does', () => {
+  assert.equal(run('context', 'p1', 't1', '--brief', '--no-facts', '--max-bytes', '1', '--max-bytes', '64').status, 0);
+  assert.equal(run('context', 'p1', 't1', '--brief', '--no-facts', '--max-bytes', '64', '--max-bytes', '1').status, 1);
+});
