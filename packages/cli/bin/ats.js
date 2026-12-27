@@ -2579,13 +2579,25 @@ async function handleGraph() {
   });
 }
 
+/** The compact text, with what --require-complete needs to judge it. */
+function compactContext(context, maxBytes) {
+  const text = formatContextBrief(context, { maxBytes });
+  return { __raw: text, completeness: context.completeness, truncated: text !== formatContextBrief(context) };
+}
+
 async function handleContext() {
   const projectId = args.subcommand;
   const taskId = args.positional[0];
-  if (!projectId || !taskId) { throw usageError('Usage: ats context PROJECT_ID TASK_ID [--limit N] [--no-facts] [--facts-limit N] [--domain D] [--brief]'); }
+  if (!projectId || !taskId) { throw usageError('Usage: ats context PROJECT_ID TASK_ID [--limit N] [--no-facts] [--facts-limit N] [--domain D] [--brief] [--max-bytes N]'); }
+  const limit = args.options['max-bytes'];
+  const maxBytes = limit === undefined ? undefined : /^[0-9]+$/.test(limit) ? Number(limit) : NaN;
+  if (maxBytes !== undefined) {
+    if (args.options.brief !== true) throw usageError('--max-bytes requires --brief.');
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 64) throw usageError('--max-bytes must be an integer of at least 64, in plain digits.');
+  }
   const adapter = await loadAdapter();
   const context = await contextForTask(adapter, { projectId, taskId }, { limit: parseInt(args.options.limit) || 8 });
-  if (args.options['no-facts']) return args.options.brief === true ? { __raw: formatContextBrief(context) } : context;
+  if (args.options['no-facts']) return args.options.brief === true ? compactContext(context, maxBytes) : context;
   // Two layers, one bundle: the ratified facts about this task ride along with
   // the linked and retrieved tasks — proposed from the task first, then the
   // best lexical matches on its title and intent.
@@ -2597,7 +2609,7 @@ async function handleContext() {
     domain: args.options.domain,
     limit: parseInt(args.options['facts-limit']) || 5,
   });
-  return args.options.brief === true ? { __raw: formatContextBrief(context) } : context;
+  return args.options.brief === true ? compactContext(context, maxBytes) : context;
 }
 
 async function handleLedger() {

@@ -359,3 +359,111 @@ test('patchNote rewrites only the patched keys and keeps the rest of the frontma
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('vault operations reject external and dangling symlinks before reading or writing', async () => {
+  const dir = makeVault();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-outside-'));
+  try {
+    fs.writeFileSync(path.join(outside, 'secret.md'), 'outside marker');
+    fs.symlinkSync(outside, path.join(dir, 'escape'), 'dir');
+    fs.symlinkSync(path.join(outside, 'secret.md'), path.join(dir, 'alias.md'));
+    fs.symlinkSync(path.join(outside, 'absent'), path.join(dir, 'dangling'), 'dir');
+    await assert.rejects(adapter.getTask('.', 'alias'), /vault|symlink/i);
+    await assert.rejects(adapter.updateTask('.', 'alias', { content: 'changed' }), /vault|symlink/i);
+    await assert.rejects(adapter.createTask({ projectId: 'escape/new', title: 'Probe' }), /vault|symlink/i);
+    await assert.rejects(adapter.createTask({ projectId: 'dangling/new', title: 'Probe' }), /vault|symlink/i);
+    assert.throws(() => vault.readNote(dir, path.join(dir, 'alias.md')), /vault|symlink/i);
+    assert.equal(fs.readFileSync(path.join(outside, 'secret.md'), 'utf8'), 'outside marker');
+    assert.equal(fs.existsSync(path.join(outside, 'new')), false);
+  } finally { cleanup(dir); cleanup(outside); }
+});
+
+test('vault confinement permits a linked root and links whose targets stay inside it', async () => {
+  const dir = makeVault();
+  const links = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-root-link-'));
+  try {
+    fs.symlinkSync(dir, path.join(links, 'vault'), 'dir');
+    process.env.ATS_OBSIDIAN_VAULT = path.join(links, 'vault');
+    fs.symlinkSync(path.join(dir, 'Inbox.md'), path.join(dir, 'alias.md'));
+    assert.equal((await adapter.getTask('.', 'alias')).id, 'alias');
+    const note = await adapter.createTask({ projectId: 'new/nested', title: 'Probe' });
+    assert.equal(note.id, 'new/nested/Probe');
+  } finally { cleanup(links); cleanup(dir); }
+});
+
+test('paths that cannot exist read as missing notes instead of file system errors', async () => {
+  const dir = makeVault();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-outside-'));
+  try {
+    const long = 'x'.repeat(300);
+    await assert.rejects(adapter.getTask('.', long), /No note/);
+    await assert.rejects(adapter.getTask('.', 'Groceries.md/child'), /No note/);
+    await assert.rejects(adapter.__ext.notes.get(long), /No note matching/);
+    fs.writeFileSync(path.join(outside, 'secret.md'), 'outside marker');
+    fs.symlinkSync(path.join(outside, 'secret.md'), path.join(dir, 'alias.md'));
+    await assert.rejects(adapter.getTask('.', 'alias.md/child'), /vault through a symlink/);
+    await assert.rejects(adapter.getTask('.', `alias.md/${long}`), /vault through a symlink/);
+  } finally { cleanup(dir); cleanup(outside); }
+});
+
+test('a vault folder that does not exist yet is created by the first note', async () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-new-vault-'));
+  const previous = process.env.ATS_OBSIDIAN_VAULT;
+  try {
+    process.env.ATS_OBSIDIAN_VAULT = path.join(parent, 'vault');
+    await assert.rejects(adapter.getTask('.', 'Probe'), /No note "Probe" in vault/);
+    assert.equal((await adapter.createTask({ projectId: 'new', title: 'Probe' })).id, 'new/Probe');
+    fs.symlinkSync(path.join(parent, 'absent'), path.join(parent, 'dangling'));
+    process.env.ATS_OBSIDIAN_VAULT = path.join(parent, 'dangling');
+    await assert.rejects(adapter.createTask({ title: 'Probe' }), /vault|symlink/i);
+    assert.equal(fs.existsSync(path.join(parent, 'absent')), false);
+  } finally {
+    if (previous === undefined) delete process.env.ATS_OBSIDIAN_VAULT;
+    else process.env.ATS_OBSIDIAN_VAULT = previous;
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test('listing, search and refresh leave out notes linked from outside the vault', async () => {
+  const dir = makeVault();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-outside-'));
+  try {
+    fs.writeFileSync(path.join(outside, 'secret.md'), 'outside marker');
+    fs.symlinkSync(outside, path.join(dir, 'escape'), 'dir');
+    fs.symlinkSync(path.join(outside, 'secret.md'), path.join(dir, 'alias.md'));
+    assert.ok(!(await adapter.listProjects()).some((project) => project.id === 'escape'));
+    assert.ok(!(await adapter.listTasksInProject('.')).some((task) => task.id === 'alias'));
+    assert.deepEqual(await adapter.listTasksInProject('escape'), []);
+    assert.deepEqual(await adapter.searchByQuery('outside marker'), []);
+    assert.ok(!(await adapter.bulkFetch()).some((task) => /alias|secret/.test(task.id)));
+    await assert.rejects(adapter.__ext.notes.get('alias'), /vault through a symlink/);
+    await assert.rejects(adapter.__ext.notes.get('secret'), /No note matching/);
+  } finally { cleanup(dir); cleanup(outside); }
+});
+
+test('a vault on a missing drive ends with a clear error', () => {
+  const original = fs.lstatSync;
+  let looks = 0;
+  fs.lstatSync = () => {
+    looks += 1;
+    if (looks > 1000) throw new Error('still looking after 1000 steps');
+    throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+  };
+  try {
+    assert.throws(() => vault.assertInsideVault('/missing/vault', '/missing/vault/note.md'), /vault not reachable/);
+  } finally { fs.lstatSync = original; }
+});
+
+test('a title taken by a link that leads outside or nowhere gets the next free name', async () => {
+  const dir = makeVault();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ats-outside-'));
+  try {
+    fs.writeFileSync(path.join(outside, 'own.md'), 'outside marker');
+    fs.symlinkSync(path.join(outside, 'own.md'), path.join(dir, 'Taken.md'));
+    fs.symlinkSync(path.join(outside, 'absent.md'), path.join(dir, 'Loose.md'));
+    assert.equal((await adapter.createTask({ title: 'Taken', content: 'new' })).id, 'Taken 2');
+    assert.equal((await adapter.createTask({ title: 'Loose', content: 'new' })).id, 'Loose 2');
+    assert.equal(fs.readFileSync(path.join(outside, 'own.md'), 'utf8'), 'outside marker');
+    assert.deepEqual(fs.readdirSync(outside), ['own.md']);
+  } finally { cleanup(dir); cleanup(outside); }
+});

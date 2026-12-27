@@ -29,7 +29,7 @@ const BOOLEAN_OPTIONS = new Set([
 ]);
 const VALUE_OPTIONS = new Set([
   'format', 'content', 'append', 'prepend', 'title', 'project', 'projects',
-  'limit', 'budget-ms', 'timeout-ms', 'input', 'output', 'file', 'out', 'journal',
+  'limit', 'max-bytes', 'budget-ms', 'timeout-ms', 'input', 'output', 'file', 'out', 'journal',
   'if-match', 'idempotency-key', 'due', 'priority', 'tags', 'reminder', 'repeat',
   'domain', 'source', 'subject', 'predicate', 'confidence', 'task', 'by', 'agent', 'actor-kind', 'session', 'note', 'require-source', 'expect-head', 'tier',
   'reason', 'url', 'type', 'desc', 'display', 'extract', 'folder', 'from', 'to',
@@ -668,7 +668,7 @@ Returns nodes, typed edges, lifecycle validity, and unresolved references.`,
     context: `ats context - Assemble execution context for a task
 
 Usage:
-  ats context PROJECT_ID TASK_ID [--limit N] [--no-facts] [--facts-limit N] [--domain D] [--brief]
+  ats context PROJECT_ID TASK_ID [--limit N] [--no-facts] [--facts-limit N] [--domain D] [--brief] [--max-bytes N]
 
 Typed links are returned first. Retrieval then discovers additional candidates.
 Archived, expired, future, and superseded items are excluded with reasons.
@@ -677,7 +677,10 @@ it (\`ats kg propose ... --task P/T\`) as \`linked\`, then the best lexical
 matches on its title and intent as \`related\` — each with provenance.
 --no-facts leaves the facts layer out; --domain scopes it.
 --brief prints a short text index instead: one line per related task and fact,
-titles only, for a session-start hook or another small budget.`,
+titles only, for a session-start hook or another small budget.
+--max-bytes N keeps the --brief index within N UTF-8 bytes (at least 64), final
+newline included. Lines that do not fit are left out whole, and the last line
+then says that context was omitted.`,
     ledger: `ats ledger - Append-only agent action log
 
 Usage:
@@ -1357,17 +1360,20 @@ function trustNote(security) {
   return trust && trust !== 'trusted' ? ` (${trust})` : '';
 }
 
-export function formatContextBrief(context) {
+export function formatContextBrief(context, { maxBytes } = {}) {
+  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 64)) {
+    throw new Error('--max-bytes must be an integer of at least 64.');
+  }
   const lines = [];
   const task = context?.task || {};
-  lines.push(`Task: ${brief(task.title) || '(untitled)'} [${task.projectId || '?'}/${task.id || '?'}]${trustNote(context?.security)}`);
+  lines.push(`Task: ${brief(task.title) || '(untitled)'} [${brief(task.projectId) || '?'}/${brief(task.id) || '?'}]${trustNote(context?.security)}`);
   if (context?.intent?.outcome) lines.push(`Outcome: ${brief(context.intent.outcome)}`);
   const items = context?.context || [];
   const counts = context?.counts || {};
   lines.push(`Related: ${items.length}${counts.excluded ? ` (${counts.excluded} excluded)` : ''}`);
   for (const item of items) {
     const linked = (item.provenance || []).some((entry) => entry.kind === 'typed-link');
-    lines.push(`- ${brief(item.task?.title) || '(untitled)'} [${item.task?.projectId}/${item.task?.id}] ${linked ? 'linked' : 'discovered'}${trustNote(item.security)}`);
+    lines.push(`- ${brief(item.task?.title) || '(untitled)'} [${brief(item.task?.projectId)}/${brief(item.task?.id)}] ${linked ? 'linked' : 'discovered'}${trustNote(item.security)}`);
   }
   const facts = [...(context?.facts?.linked || []), ...(context?.facts?.related || [])];
   if (facts.length) {
@@ -1379,5 +1385,18 @@ export function formatContextBrief(context) {
   if (context?.completeness?.complete === false) {
     lines.push(`Incomplete: ${(context.completeness.reasons || []).map(brief).join('; ')}`);
   }
-  return lines.join('\n');
+  const full = lines.join('\n');
+  // Include the CLI's final newline in the byte budget. Keep complete lines,
+  // including their trust annotations, and explicitly mark every omission.
+  if (maxBytes === undefined || Buffer.byteLength(full) + 1 <= maxBytes) return full;
+  const marker = 'Incomplete: byte budget; context omitted';
+  const kept = [];
+  let bytes = Buffer.byteLength(marker) + 1;
+  for (const line of lines) {
+    const size = Buffer.byteLength(line) + 1;
+    if (bytes + size > maxBytes) break;
+    kept.push(line);
+    bytes += size;
+  }
+  return [...kept, marker].join('\n');
 }
