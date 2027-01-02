@@ -22,6 +22,7 @@ import { loadCorpus } from './retrieval.js';
 import { contentHash } from './task-format.js';
 import {
   inspectCorpus,
+  evaluateLifecycle,
   isCompletedTask,
   lifecycleForKey,
   parseTaskMetadata,
@@ -201,8 +202,10 @@ export async function readyWork(adapter, { projectId, agent, includeClaimed = fa
     return task;
   }
 
-  function supersededInfo(key) {
-    const lifecycle = lifecycleForKey(key, state);
+  function supersededInfo(key, task) {
+    const lifecycle = state.tasks.has(key)
+      ? lifecycleForKey(key, state)
+      : evaluateLifecycle(parseTaskMetadata(task.content || ''), { now: at });
     const retired = lifecycle.status !== 'active' || lifecycle.reasons.includes('superseded-by-link');
     if (!retired) return null;
     const replacements = (state.supersededBy.get(key) || []).map((k) => {
@@ -220,12 +223,12 @@ export async function readyWork(adapter, { projectId, agent, includeClaimed = fa
       const task = inCorpus || await external(dep.key, dep.ref);
       const blocker = { ...refOfTask(inCorpus, dep.ref), title: task?.title || dep.title || dep.ref.taskId, via: dep.via };
       if (!task) { reasons.push({ code: 'missing-dependency', blocker }); continue; }
-      if (isCompletedTask(task)) continue;
-      const retired = inCorpus ? supersededInfo(dep.key) : null;
+      const retired = supersededInfo(dep.key, task);
       if (retired) {
         reasons.push({ code: 'superseded-dependency', blocker: { ...blocker, status: retired.status }, replacements: retired.replacements });
         continue;
       }
+      if (isCompletedTask(task)) continue;
       reasons.push({ code: 'blocked-by', blocker });
     }
     return reasons;

@@ -416,3 +416,5 @@ Composite redaction rules check each public write independently. Global (`g`) an
 Portable claim generations keep increasing after `ats tasks update PROJECT TASK --release --agent NAME` and a later claim. Metadata retains the last `claimGeneration` after release; callers passing `--generation` can reject an older client even when it uses the same agent name.
 
 When a configured composite child is missing or fails during import, `ats find` keeps results from healthy children and includes that child in its warnings with `degraded: true`. Repeated queries retain the warning until the process reloads its children.
+
+`ats tasks ready` keeps dependents held by superseded or archived prerequisites even when the prerequisite is already completed. The same check applies when ATS fetches the prerequisite separately; relink work to its current prerequisite before proceeding.

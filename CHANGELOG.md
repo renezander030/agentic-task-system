@@ -3,6 +3,8 @@
 
 ## 0.23.0
 
+- Ready work stays held by superseded or archived prerequisites even when they are completed or fetched outside the initial corpus.
+
 - Composite retrieval names configured adapters that could not load and marks the result degraded while keeping available results.
 
 - Portable claims keep increasing their generation after release, so stale clients cannot renew or release a later claim.

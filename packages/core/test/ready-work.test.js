@@ -238,3 +238,19 @@ test('release and reacquire preserve increasing generations and reject the previ
   await assert.rejects(renewClaim(adapter, ref('t'), { agent: 'worker', generation: first.claim.generation, leaseMs: 60000, now: '2027-01-01T10:02:00Z' }), { code: 'claim-stale-generation' });
   assert.match(adapter.tasks[0].content, /Human notes: C:\\work\\draft\.md/);
 });
+
+
+test('completed retired dependencies hold work inside and outside the fetched corpus', async () => {
+  for (const outside of [false, true]) {
+    const adapter = plainAdapter([
+      { id: 'old', title: 'Retired decision', status: 'completed', content: writeTaskMetadata('', { lifecycle: { status: 'superseded' } }) },
+      { id: 'execute', title: 'Execute the plan', content: writeTaskMetadata('', { links: [{ type: 'depends-on', projectId: 'work', taskId: 'old' }] }) },
+    ]);
+    if (outside) adapter.bulkFetch = async () => adapter.tasks.filter((task) => task.id !== 'old');
+    const result = await readyWork(adapter);
+    assert.deepEqual(ids(result.ready), []);
+    const held = result.held.find((task) => task.taskId === 'execute');
+    assert.equal(held.reasons[0].code, 'superseded-dependency');
+    assert.equal(held.reasons[0].blocker.status, 'superseded');
+  }
+});
