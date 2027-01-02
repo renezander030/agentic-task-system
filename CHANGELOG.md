@@ -3,6 +3,8 @@
 
 ## 0.23.0
 
+- Keep equal task IDs from different projects separate during retrieval, completed-history inclusion and reranking.
+
 - Count each named retrieval source once per task, so repeated hits cannot inflate scores or satisfy a multi-source agreement gate.
 
 - Preserve cosine ranking for very small and large finite embeddings without admitting zero or invalid vectors.

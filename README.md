@@ -394,6 +394,8 @@ For the agent-side operating model, see [`docs/task-graph-for-agents.md`](docs/t
 
 ## Reliability in 0.23.0
 
+- **Separate project identities.** Retrieval keeps tasks with the same ID in different projects separate, including completed history, reranking and source-agreement checks. For example, issue `1` in two repositories remains two results.
+
 - **Distinct retrieval agreement.** Repeated hits from one named branch contribute once per task. `--min-sources 2` requires two distinct branch names, and `--explain` reports one contribution per source.
 
 - **Stable embedding ranks.** Adapter-provided embeddings keep cosine order for very small or large finite values. Zero, empty, mismatched and non-finite vectors stay excluded from dense results.

@@ -22,6 +22,8 @@ export const RRF_K = 60;
 /** Round to 4 decimals — keeps RRF scores readable + stable across platforms. */
 const round4 = (n) => Math.round(n * 10000) / 10000;
 
+const taskIdentity = (task) => JSON.stringify([task.projectId ?? null, task.id]);
+
 /**
  * Reciprocal Rank Fusion over N ranked lists of doc IDs.
  *
@@ -58,16 +60,16 @@ export function rrf(rankedLists, k = RRF_K) {
  * caller can show exactly why a result landed where it did (rank is 1-based;
  * contribution is 1/(k+rank), and the contributions sum to `rrf`).
  *
- * @param {{name:string, docs:Array<{id:string}>}[]} branches
+ * @param {{name:string, docs:Array<{id:string, projectId?:string}>}[]} branches
  * @param {{k?:number, limit?:number, explain?:boolean}} [opts]
  * @returns {Array<object & {rrf:number, sources:string[], explain?:Array}>}
  */
 export function fuse(branches, { k = RRF_K, limit = Infinity, explain = false } = {}) {
-  const fused = new Map(); // id -> { score, doc, sources, contributions }
+  const fused = new Map(); // project/task identity -> { score, doc, sources, contributions }
   for (const branch of branches) {
     branch.docs.forEach((doc, i) => {
-      const id = doc.id;
-      if (!id) return;
+      if (!doc.id) return;
+      const id = taskIdentity(doc);
       const rank = i + 1;
       const contribution = 1 / (k + rank);
       const note = { source: branch.name, rank, contribution: round4(contribution) };
@@ -551,9 +553,9 @@ export async function find(query, cfg = {}) {
     if (adapter && typeof adapter.listCompletedTasks === 'function') {
       try {
         const done = (await adapter.listCompletedTasks({})) || [];
-        const seen = new Set(corpus.map((t) => t.id));
+        const seen = new Set(corpus.map(taskIdentity));
         const extra = done
-          .filter((t) => t && t.id && !seen.has(t.id))
+          .filter((t) => t && t.id && !seen.has(taskIdentity(t)))
           .map((t) => ({ ...t, status: t.status || 'completed' }));
         corpus = corpus.concat(extra);
         // A multi-source adapter records children whose history it could not
@@ -711,11 +713,10 @@ export async function find(query, cfg = {}) {
       }));
       const out = await reranker(query, input);
       if (!Array.isArray(out) || out.length !== tasks.length) throw new Error('reranker must return every candidate exactly once');
-      const key = (doc) => JSON.stringify([doc.projectId, doc.id]);
-      const candidates = new Map(tasks.map((doc) => [key(doc), doc]));
+      const candidates = new Map(tasks.map((doc) => [taskIdentity(doc), doc]));
       const ordered = Array.from(out, (doc) => {
         if (!doc || typeof doc !== 'object') throw new Error('reranker returned an invalid candidate');
-        const identity = key(doc);
+        const identity = taskIdentity(doc);
         const original = candidates.get(identity);
         if (!original) throw new Error('reranker returned an unknown or duplicate candidate');
         candidates.delete(identity);
