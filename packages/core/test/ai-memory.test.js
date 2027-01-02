@@ -222,3 +222,24 @@ test('imports compare the latest version of each undated page, including reversi
     }
   }
 });
+
+
+test('memory transport table distinguishes content edits from line endings and trailing whitespace', async () => {
+  const { memoryTransportRows } = await import('./memory-transport-fixture.js');
+  const rows = memoryTransportRows({ entriesToNote, aiMemoryMarker, newAiMemoryEntries });
+  assert.equal(rows.length, 1944);
+  for (const row of rows) {
+    assert.equal(row.actual, row.expected, JSON.stringify(row));
+    assert.equal(row.repeat, 0, JSON.stringify(row));
+  }
+});
+
+
+test('canonical import digests retain metadata edits and meaningful whitespace', () => {
+  const entry = { path: 'a.md', type: 'Note', title: 'A', body: '  indent\ntext with  space', tags: [], generatedBy: 'writer-one' };
+  const notes = entriesToNote([entry]);
+  for (const change of [{ generatedBy: 'writer-two' }, { body: 'indent\ntext with  space' }, { body: '  indent\ntext with space' }]) {
+    assert.equal(newAiMemoryEntries([{ ...entry, ...change }], notes).length, 1);
+  }
+  assert.equal(newAiMemoryEntries([{ ...entry, body: '  indent\r\ntext with  space  \r\n' }], notes).length, 0);
+});

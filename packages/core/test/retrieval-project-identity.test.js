@@ -24,3 +24,14 @@ test('completed history in another project survives an equal open-task ID', asyn
   assert.equal(result.count, 2);
   assert.deepEqual(result.tasks.map(task => task.projectId), ['team/writing', 'team/client-work']);
 });
+
+
+test('similar retains equal IDs belonging to another project', async () => {
+  const { similar } = await import('../retrieval.js');
+  const first = { id: '1', projectId: 'writing', title: 'Release guide' };
+  const second = { id: '1', projectId: 'client-work', title: 'Release checklist' };
+  const adapter = { bulkFetch: async () => [first, second], embeddings: async texts => texts.map(() => [1, 0]) };
+  const result = await similar('1', { adapter, cache: false });
+  assert.equal(result.source.projectId, 'writing');
+  assert.deepEqual(result.similar.map(item => [item.id, item.projectId, item.score]), [['1', 'client-work', 1]]);
+});

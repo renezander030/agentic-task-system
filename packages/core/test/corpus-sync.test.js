@@ -95,3 +95,18 @@ test('--full forces a full refresh even when the adapter supports delta', async 
   assert.equal(res.mode, 'full');
   assert.equal(deltaCalled, false);
 });
+
+
+test('delta refresh replaces only the matching project when IDs are reused', async () => {
+  corpusCache.clear();
+  const first = T('1', { projectId: 'writing', title: 'Release guide' });
+  const second = T('1', { projectId: 'client-work', title: 'Release checklist' });
+  corpusCache.write([first, second], { cursor: 'one' });
+  const updated = { ...second, title: 'Updated checklist' };
+  const result = await syncCorpusCache({ bulkFetchDelta: async () => ({ tasks: [updated], cursor: 'two' }) });
+  assert.equal(result.size, 2);
+  assert.deepEqual(corpusCache.readAny().tasks, [first, updated]);
+  // The documented removedIds contract still removes every matching raw ID.
+  await syncCorpusCache({ bulkFetchDelta: async () => ({ tasks: [], removedIds: ['1'] }) });
+  assert.deepEqual(corpusCache.readAny().tasks, []);
+});
