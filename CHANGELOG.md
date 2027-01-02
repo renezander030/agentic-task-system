@@ -3,6 +3,8 @@
 
 ## 0.23.0
 
+- Preserve cosine ranking for very small and large finite embeddings without admitting zero or invalid vectors.
+
 - Task commands and core retrieval reject invalid result limits before reading storage or calling embeddings.
 
 - Refresh transitive runtime and development dependencies within their existing ranges to address the cross-spawn, Hono, Node server and glob-matching advisories.

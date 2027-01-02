@@ -325,14 +325,23 @@ function cosine(a, b) {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) {
     return -Infinity;
   }
+  let scaleA = 0;
+  let scaleB = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) return -Infinity;
+    scaleA = Math.max(scaleA, Math.abs(a[i]));
+    scaleB = Math.max(scaleB, Math.abs(b[i]));
+  }
+  if (scaleA === 0 || scaleB === 0) return -Infinity;
   let dot = 0;
   let normA = 0;
   let normB = 0;
   for (let i = 0; i < a.length; i++) {
-    if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) return -Infinity;
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
+    const x = a[i] / scaleA;
+    const y = b[i] / scaleB;
+    dot += x * y;
+    normA += x * x;
+    normB += y * y;
   }
   return normA > 0 && normB > 0 ? dot / Math.sqrt(normA * normB) : -Infinity;
 }

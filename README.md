@@ -394,6 +394,8 @@ For the agent-side operating model, see [`docs/task-graph-for-agents.md`](docs/t
 
 ## Reliability in 0.23.0
 
+- **Stable embedding ranks.** Adapter-provided embeddings keep cosine order for very small or large finite values. Zero, empty, mismatched and non-finite vectors stay excluded from dense results.
+
 - **Valid result counts.** Task commands require a positive safe integer for `--limit`; zero, negative, fractional and malformed counts fail before loading an adapter. Core `find` and `similar` enforce the same rule.
 
 - **Repeatable public-write screening.** Composite redaction rules check each public create or update independently, including patterns with global (`g`) or sticky (`y`) flags.
