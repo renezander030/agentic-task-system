@@ -186,14 +186,17 @@ function importedEntries(notes) {
   let offset = 0;
   let previous;
   let previousOffset = 0;
-  for (const line of lines) {
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     const delimiter = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (delimiter) {
       if (!fence) fence = delimiter;
       else if (delimiter[0] === fence[0] && delimiter.length >= fence.length) fence = undefined;
     } else if (!fence) {
       const section = /^## ai-memory import(?: from (.*))?$/.exec(line);
-      if (section) {
+      let next = index + 1;
+      while (lines[next] === '') next++;
+      if (section && /^### /.test(lines[next] || '') && /^<!-- ai-memory:.* -->$/.test(lines[next + 1] || '')) {
         if (entries.length) entries[entries.length - 1].end = offset;
         source = section[1];
       }

@@ -47,3 +47,9 @@ test('each rendered entry preserves its complete body', () => {
   assert.ok(notes.includes(page.body));
   assert.ok(notes.includes(second.body));
 });
+
+test('an old raw heading naming an import is body text without an entry marker', () => {
+  const entry = { ...page, body: 'intro\r\n\r\n## ai-memory import from example\r\n\r\ntext' };
+  const old = '## ai-memory import from one\n\n### Decision: Page\n<!-- ai-memory:p.md@undated -->\n\n' + entry.body;
+  assert.equal(newAiMemoryEntries([entry], old).length, 0);
+});
