@@ -1925,9 +1925,10 @@ function corpusFreshness() {
 }
 
 async function handleTasks() {
+  const limit = args.options.limit === undefined ? 5 : Number(args.options.limit);
+  if (!Number.isSafeInteger(limit) || limit < 1) throw usageError('--limit must be a positive safe integer.');
   const adapter = await loadAdapter();
   const t = adapter.__ext?.tasks; // optional: rich adapters (TickTick) provide it
-  const limit = parseInt(args.options.limit) || 5;
   switch (args.subcommand) {
     case 'list':
       if (!args.positional[0]) { throw usageError('Usage: ats tasks list PROJECT_ID'); }

@@ -495,6 +495,7 @@ export async function find(query, cfg = {}) {
     log,
   } = cfg;
 
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('limit must be a positive safe integer.');
   const t0 = Date.now();
   const scopeMatch = projectScope(project);
 
@@ -784,6 +785,7 @@ export async function find(query, cfg = {}) {
  */
 export async function similar(taskId, cfg = {}) {
   const { embedder, adapter, limit = 5, cache = true, log } = cfg;
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('limit must be a positive safe integer.');
   const t0 = Date.now();
   try {
     let result;

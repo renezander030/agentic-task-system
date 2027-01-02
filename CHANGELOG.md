@@ -3,6 +3,8 @@
 
 ## 0.23.0
 
+- Task commands and core retrieval reject invalid result limits before reading storage or calling embeddings.
+
 - Refresh transitive runtime and development dependencies within their existing ranges to address the cross-spawn, Hono, Node server and glob-matching advisories.
 
 - Memory imports distinguish changed page content at the same path and timestamp, including shortened older pages, while unchanged old imports and paths with literal dollar signs remain idempotent. Imports compare against the latest version of each page, so reverting to earlier content appends the reversion.

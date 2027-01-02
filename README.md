@@ -394,6 +394,8 @@ For the agent-side operating model, see [`docs/task-graph-for-agents.md`](docs/t
 
 ## Reliability in 0.23.0
 
+- **Valid result counts.** Task commands require a positive safe integer for `--limit`; zero, negative, fractional and malformed counts fail before loading an adapter. Core `find` and `similar` enforce the same rule.
+
 - **Repeatable public-write screening.** Composite redaction rules check each public create or update independently, including patterns with global (`g`) or sticky (`y`) flags.
 - **Visible missing backends.** When a configured composite child cannot load, `ats find` keeps healthy results and names the missing child in its warnings with `degraded: true`. Repeated queries retain that warning until children are reloaded.
 - **Claim history survives release.** After `ats tasks update PROJECT TASK --release --agent NAME` and a later claim, the generation keeps increasing. A stale client using `--generation` is refused even when it uses the same agent name. Repeated claims and releases preserve the task body byte for byte, including its whitespace and existing relationship sections.
