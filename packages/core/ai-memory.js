@@ -162,16 +162,23 @@ export function readAiMemoryBundle(dir, opts = {}) {
   return entries;
 }
 
+// Task backends may convert newlines or trim horizontal whitespace at line ends
+// and the end of a note. Keep indentation and internal whitespace as content.
+function noteText(text) {
+  return String(text).replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').trimEnd();
+}
+
 /** The marker an imported entry leaves in the task notes, for idempotent re-imports. */
 export function aiMemoryMarker(entry) {
   const content = [entry.type, entry.title, entry.body, entry.description, entry.tags, entry.generatedBy, entry.sessionId, entry.agent, entry.staleAfter];
-  const digest = createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 16);
-  return `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'}#${digest} -->`;
+  const canonical = content.map(value => typeof value === 'string' ? noteText(value) : value);
+  const digest = createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 16);
+  return `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'}#v2:${digest} -->`;
 }
 
 /** Compare each page with its latest appended version, preserving import history. */
 export function newAiMemoryEntries(entries, existingNotes = '') {
-  const notes = String(existingNotes || '');
+  const notes = noteText(existingNotes || '');
   const markers = [...notes.matchAll(/<!-- ai-memory:([^\r\n]*?) -->/g)];
   return entries.filter((entry) => {
     const latest = markers.findLast((marker) => {
@@ -181,8 +188,15 @@ export function newAiMemoryEntries(entries, existingNotes = '') {
     if (!latest) return true;
     if (latest[0] === aiMemoryMarker(entry)) return false;
     const legacy = `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'} -->`;
-    if (latest[0] !== legacy) return true;
-    const rendered = entryToNote(entry).replace(aiMemoryMarker(entry), () => legacy);
+    if (latest[0] !== legacy) {
+      const prefix = `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'}#`;
+      if (!latest[0].startsWith(prefix)) return true;
+      // Versioned digests already describe canonical content, including metadata
+      // absent from the rendered note. Older raw-byte digests use the same
+      // complete-render comparison as digestless markers for transport recovery.
+      if (!/^[a-f0-9]{16} -->$/.test(latest[0].slice(prefix.length))) return true;
+    }
+    const rendered = noteText(entryToNote(entry)).replace(aiMemoryMarker(entry), () => latest[0]);
     const start = notes.lastIndexOf('\n', latest.index - 2) + 1;
     if (!notes.startsWith(rendered, start)) return true;
     const tail = notes.slice(start + rendered.length);
@@ -194,7 +208,7 @@ export function newAiMemoryEntries(entries, existingNotes = '') {
 // Demote headings inside an imported page so it nests under its own `###`.
 function nestHeadings(body) {
   let fenced = false;
-  return body.split('\n').map((line) => {
+  return noteText(body).split('\n').map((line) => {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     if (fenced) return line;
     const h = /^(#{1,6})(\s.*)$/.exec(line);
