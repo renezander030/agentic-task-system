@@ -173,7 +173,7 @@ export async function loadCorpus(adapter, { cache = true, staleOk = false, reval
  * When the adapter implements the optional `bulkFetchDelta({ cursor, since })`
  * hook and a cached corpus exists (fresh or stale), only changes are fetched
  * and applied as whole-task replacements over the prior corpus — items are
- * replaced or removed by id, never field-merged, which is how stale-cache
+ * replaced by project/id and removed by raw id, never field-merged, which is how stale-cache
  * corruption starts. Otherwise a full fetch runs; a partial full fetch
  * (sourcesFailed non-empty) is reported and NOT cached.
  *
@@ -204,9 +204,9 @@ async function syncCorpusCacheUnleased(adapter, { full = false } = {}) {
         const removed = new Set(delta.removedIds || []);
         const byId = new Map();
         for (const t of prior.tasks) {
-          if (!removed.has(t.id)) byId.set(t.id, t);
+          if (!removed.has(t.id)) byId.set(taskIdentity(t), t);
         }
-        for (const t of delta.tasks) byId.set(t.id, t);
+        for (const t of delta.tasks) byId.set(taskIdentity(t), t);
         const corpus = [...byId.values()];
         corpusCache.write(corpus, { cursor: delta.cursor ?? prior.cursor ?? null });
         return {
@@ -815,7 +815,7 @@ export async function similar(taskId, cfg = {}) {
       const { corpus } = await loadCorpus(adapter, { cache });
       const source = corpus.find((task) => task.id === taskId || task.fullId === taskId);
       if (!source) throw new Error(`similar() source item not found in corpus: ${taskId}`);
-      const candidates = corpus.filter((task) => task !== source && task.id !== taskId && task.fullId !== taskId);
+      const candidates = corpus.filter((task) => taskIdentity(task) !== taskIdentity(source));
       const vectors = await adapter.embeddings([taskText(source), ...candidates.map(taskText)]);
       if (!Array.isArray(vectors) || vectors.length !== candidates.length + 1) {
         throw new Error(`adapter embeddings returned ${vectors?.length ?? 'invalid'} vectors for ${candidates.length + 1} texts`);
