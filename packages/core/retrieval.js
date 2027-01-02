@@ -239,12 +239,11 @@ async function syncCorpusCacheUnleased(adapter, { full = false } = {}) {
         const resolveProject = projectResolver(prior.tasks);
         const updates = delta.tasks.map(resolveProject);
         const changedIds = new Set(updates.map(t => t.id));
-        const matchingIds = new Set(updates.filter(t => prior.tasks.some(p => taskIdentity(p) === taskIdentity(t))).map(t => t.id));
         const byId = new Map();
         for (const t of prior.tasks) {
-          // A new project for an existing ID is a move. When the delta names
-          // an existing project, the other explicitly known tasks stay intact.
-          if (!removed.has(t.id) && (!changedIds.has(t.id) || matchingIds.has(t.id))) byId.set(taskIdentity(t), t);
+          // The delta supplies the complete replacement group for each ID.
+          // This also removes old cached project copies after a move.
+          if (!removed.has(t.id) && !changedIds.has(t.id)) byId.set(taskIdentity(t), t);
         }
         for (const t of updates) byId.set(taskIdentity(t), t);
         const corpus = [...byId.values()];

@@ -394,7 +394,7 @@ For the agent-side operating model, see [`docs/task-graph-for-agents.md`](docs/t
 
 ## Reliability in 0.23.0
 
-- **Separate project identities.** Retrieval keeps tasks with the same ID in different projects separate, including completed history, reranking and source-agreement checks. For example, issue `1` in two repositories remains two results. A search hit with a missing project, short project ID or different letter case is reconciled with its unique corpus task; explicit conflicting projects stay separate. Delta refresh replaces a moved task by ID while retaining explicit collisions and updates to known separate projects.
+- **Separate project identities.** Retrieval keeps tasks with the same ID in different projects separate, including completed history, reranking and source-agreement checks. For example, issue `1` in two repositories remains two results. A search hit with a missing project, short project ID or different letter case is reconciled with its unique corpus task; explicit conflicting projects stay separate. Delta refresh replaces a moved task by ID using every project supplied in that ID's complete delta group.
 
 - **Distinct retrieval agreement.** Repeated hits from one named branch contribute once per task. `--min-sources 2` requires two distinct branch names, and `--explain` reports one contribution per source.
 
