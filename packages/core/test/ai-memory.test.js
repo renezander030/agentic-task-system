@@ -162,3 +162,18 @@ test('a task exports as an OKF v0.2 bundle that reads back as one Note', () => {
     fs.rmSync(out, { recursive: true, force: true });
   }
 });
+
+
+test('import identity includes content when a page path or timestamp is reused', () => {
+  const entry = { path: 'notes/decision.md', type: 'Decision', title: 'Storage', body: 'Use a local file.', tags: [] };
+  const notes = entriesToNote([entry]);
+  assert.deepEqual(newAiMemoryEntries([entry], notes), []);
+  const changed = { ...entry, body: 'Use a database.' };
+  assert.deepEqual(newAiMemoryEntries([changed], notes), [changed]);
+  const stamped = { ...entry, generatedAt: '2027-01-01T10:00:00Z' };
+  const other = { ...stamped, body: changed.body };
+  assert.deepEqual(newAiMemoryEntries([other], entriesToNote([stamped])), [other]);
+  const legacy = notes.replace(aiMemoryMarker(entry), '<!-- ai-memory:notes/decision.md@undated -->');
+  assert.deepEqual(newAiMemoryEntries([entry], legacy), []);
+  assert.deepEqual(newAiMemoryEntries([changed], legacy), [changed]);
+});

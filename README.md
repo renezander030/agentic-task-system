@@ -418,3 +418,5 @@ Portable claim generations keep increasing after `ats tasks update PROJECT TASK 
 When a configured composite child is missing or fails during import, `ats find` keeps results from healthy children and includes that child in its warnings with `degraded: true`. Repeated queries retain the warning until the process reloads its children.
 
 `ats tasks ready` keeps dependents held by superseded or archived prerequisites even when the prerequisite is already completed. The same check applies when ATS fetches the prerequisite separately; relink work to its current prerequisite before proceeding.
+
+`ats memory import` identifies imported content as well as its path and generated timestamp. A changed undated page, or changed content with a reused timestamp, appends as a new version. Unchanged imports remain idempotent; older import markers are reused when their stored entry matches the current rendered page.

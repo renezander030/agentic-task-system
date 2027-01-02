@@ -3,6 +3,8 @@
 
 ## 0.23.0
 
+- Memory imports distinguish changed page content at the same path and timestamp, while unchanged old imports still remain idempotent.
+
 - Ready work stays held by superseded or archived prerequisites even when they are completed or fetched outside the initial corpus.
 
 - Composite retrieval names configured adapters that could not load and marks the result degraded while keeping available results.

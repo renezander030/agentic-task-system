@@ -20,6 +20,7 @@
  */
 
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 export const OKF_VERSION = '0.2';
@@ -163,13 +164,19 @@ export function readAiMemoryBundle(dir, opts = {}) {
 
 /** The marker an imported entry leaves in the task notes, for idempotent re-imports. */
 export function aiMemoryMarker(entry) {
-  return `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'} -->`;
+  const content = [entry.type, entry.title, entry.body, entry.description, entry.tags, entry.generatedBy, entry.sessionId, entry.agent, entry.staleAfter];
+  const digest = createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 16);
+  return `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'}#${digest} -->`;
 }
 
 /** Entries whose marker is not yet in `existingNotes`. */
 export function newAiMemoryEntries(entries, existingNotes = '') {
   const notes = String(existingNotes || '');
-  return entries.filter((entry) => !notes.includes(aiMemoryMarker(entry)));
+  return entries.filter((entry) => {
+    if (notes.includes(aiMemoryMarker(entry))) return false;
+    const legacy = `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'} -->`;
+    return !notes.includes(entryToNote(entry).replace(aiMemoryMarker(entry), legacy));
+  });
 }
 
 // Demote headings inside an imported page so it nests under its own `###`.
@@ -188,20 +195,22 @@ function nestHeadings(body) {
  * its OKF type, title, provenance and an invisible marker.
  * Returns '' when there is nothing to add.
  */
+function entryToNote(entry) {
+  const prov = [entry.agent && `agent ${entry.agent}`, entry.sessionId && `session ${entry.sessionId}`, entry.generatedAt]
+    .filter(Boolean).join(' · ');
+  const lines = [`### ${entry.type}: ${entry.title}`, aiMemoryMarker(entry)];
+  if (prov) lines.push(`_${prov}_`);
+  if (entry.tags.length) lines.push(`Tags: ${entry.tags.join(', ')}`);
+  const text = entry.body || entry.description || '';
+  if (text) lines.push('', nestHeadings(text));
+  return lines.join('\n');
+}
+
 export function entriesToNote(entries, opts = {}) {
   if (!entries.length) return '';
   const label = opts.source ? ` from ${opts.source}` : '';
   const parts = [`## ai-memory import${label}`];
-  for (const entry of entries) {
-    const prov = [entry.agent && `agent ${entry.agent}`, entry.sessionId && `session ${entry.sessionId}`, entry.generatedAt]
-      .filter(Boolean).join(' · ');
-    const lines = [`### ${entry.type}: ${entry.title}`, aiMemoryMarker(entry)];
-    if (prov) lines.push(`_${prov}_`);
-    if (entry.tags.length) lines.push(`Tags: ${entry.tags.join(', ')}`);
-    const text = entry.body || entry.description || '';
-    if (text) lines.push('', nestHeadings(text));
-    parts.push(lines.join('\n'));
-  }
+  parts.push(...entries.map(entryToNote));
   return parts.join('\n\n');
 }
 
