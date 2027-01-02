@@ -406,7 +406,7 @@ For the agent-side operating model, see [`docs/task-graph-for-agents.md`](docs/t
 - **Visible missing backends.** When a configured composite child cannot load, `ats find` keeps healthy results and names the missing child in its warnings with `degraded: true`. Repeated queries retain that warning until children are reloaded.
 - **Claim history survives release.** After `ats tasks update PROJECT TASK --release --agent NAME` and a later claim, the generation keeps increasing. A stale client using `--generation` is refused even when it uses the same agent name. Repeated claims and releases preserve the task body byte for byte, including its whitespace and existing relationship sections.
 - **Retired prerequisites keep work held.** `ats tasks ready` holds dependents of superseded or archived prerequisites even when those prerequisites are completed or fetched separately. Incoming `supersedes` links also hold completed prerequisites fetched separately. Invalid external prerequisite metadata is reported without stopping unrelated ready work. Relink work to the current prerequisite before proceeding.
-- **Changed imports stay visible.** `ats memory import` identifies content as well as path and generated timestamp. Changed undated pages or reused timestamps append a new version; unchanged imports remain idempotent. Older markers are reused when their complete stored entry matches the current rendered page, including paths with literal dollar signs. Removing trailing words or paragraphs imports a changed version. Each page is compared with its latest appended version, so changing A to B and back to A records all three versions; importing unchanged A again adds nothing.
+- **Changed imports stay visible.** `ats memory import` identifies content as well as path and generated timestamp. Changed undated pages or reused timestamps append a new version; unchanged imports remain idempotent. Older markers are reused when their complete stored entry matches the current rendered page, including paths with literal dollar signs. Removing trailing words or paragraphs imports a changed version. Each page is compared with its latest appended version, so changing A to B and back to A records all three versions; importing unchanged A again adds nothing. Comparison treats LF, CRLF, mixed line endings, trailing spaces/tabs on each line and whitespace at the end of the note as transport differences. Indentation and internal spaces remain content. New markers carry versioned canonical digests; older digestless and raw-digest markers compare their complete rendered entries. Keep personal additions in a separate Markdown section: an unmarked trailing paragraph is part of the imported entry when checking an older marker for removed content.
 
 ## Working on ATS
 
@@ -419,7 +419,7 @@ so it stops re-reading the whole tree each session.
 
 ## Releases and license
 
-**v0.23.0** strengthens public-write screening, composite retrieval warnings, portable claims, retired prerequisites, and changed memory imports. Full history: [`CHANGELOG.md`](CHANGELOG.md).
+**v0.23.0** strengthens public-write screening, composite retrieval warnings, portable claims, retired prerequisites, and changed memory imports. Delta refresh and similarity candidates also retain equal IDs from different projects; the existing raw `removedIds` delta contract still removes every matching ID. Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
 MIT. See [LICENSE](LICENSE).
 

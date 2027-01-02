@@ -13,7 +13,8 @@
 
 - Refresh transitive runtime and development dependencies within their existing ranges to address the cross-spawn, Hono, Node server and glob-matching advisories.
 
-- Memory imports distinguish changed page content at the same path and timestamp, including shortened older pages, while unchanged old imports and paths with literal dollar signs remain idempotent. Imports compare against the latest version of each page, so reverting to earlier content appends the reversion.
+- Memory imports distinguish changed page content at the same path and timestamp, including shortened older pages, while unchanged old imports and paths with literal dollar signs remain idempotent. Imports compare against the latest version of each page, so reverting to earlier content appends the reversion. Canonical comparison ignores LF/CRLF transport and trailing line/note whitespace on both sides, including older digestless and raw-digest markers. Versioned digests preserve meaningful spacing and metadata changes for new imports; personal additions in separate Markdown sections remain outside the imported entry.
+- Delta refresh keys replacements by project and ID, and similarity search retains candidates from another project with the same ID. Raw `removedIds` continues to remove every matching ID as documented.
 
 - Ready work stays held by superseded or archived prerequisites even when they are completed or fetched outside the initial corpus, including retirement through incoming supersedes links. Invalid external prerequisite metadata is reported without stopping the ready list.
 
