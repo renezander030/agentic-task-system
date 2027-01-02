@@ -3,6 +3,8 @@
 
 ## 0.23.0
 
+- Portable claims keep increasing their generation after release, so stale clients cannot renew or release a later claim.
+
 - Public composite writes apply global and sticky screening rules independently on every attempt.
 
 ## 0.22.0 - Obsidian symlink checks and a size limit for compact context

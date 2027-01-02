@@ -294,7 +294,7 @@ export async function readyWork(adapter, { projectId, agent, includeClaimed = fa
 
 async function writeClaim(adapter, projectId, taskId, read, nextClaim) {
   const metadata = parseTaskMetadata(read.content || '');
-  const next = { ...metadata };
+  const next = { ...metadata, claimGeneration: Math.max(metadata.claimGeneration || 0, metadata.claim?.generation || 0, nextClaim?.generation || 0) };
   if (nextClaim) next.claim = nextClaim; else delete next.claim;
   const content = writeTaskMetadata(read.content || '', next);
   // Precondition: the body is still the one the decision was made on.
@@ -342,7 +342,8 @@ export async function claimTask(adapter, { projectId, taskId }, { agent, leaseMs
   const at = asDate(now);
   const read = await adapter.getTask(projectId, taskId);
   if (isCompletedTask(read)) throw claimError('claim-completed', `${projectId}/${taskId} is completed; there is nothing to claim.`);
-  const current = parseTaskMetadata(read.content || '').claim;
+  const metadata = parseTaskMetadata(read.content || '');
+  const current = metadata.claim;
   const status = claimStatus(current, { now: at });
   if (status.live && current.agent !== who) {
     const until = current.expiresAt ? ` until ${current.expiresAt}` : '';
@@ -355,7 +356,7 @@ export async function claimTask(adapter, { projectId, taskId }, { agent, leaseMs
     agent: who,
     claimedAt: at.toISOString(),
     ...(leaseMs ? { expiresAt: new Date(at.getTime() + leaseMs).toISOString() } : {}),
-    generation: (current?.generation || 0) + 1,
+    generation: Math.max(current?.generation || 0, metadata.claimGeneration || 0) + 1,
   };
   const back = await writeClaim(adapter, projectId, taskId, read, claim);
   return {

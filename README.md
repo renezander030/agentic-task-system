@@ -412,3 +412,5 @@ If ATS is useful, consider a ⭐ — it helps others find it.
 ### Composite write screening
 
 Composite redaction rules check each public write independently. Global (`g`) and sticky (`y`) regular expressions keep screening repeated create and update requests.
+
+Portable claim generations keep increasing after `ats tasks update PROJECT TASK --release --agent NAME` and a later claim. Metadata retains the last `claimGeneration` after release; callers passing `--generation` can reject an older client even when it uses the same agent name.

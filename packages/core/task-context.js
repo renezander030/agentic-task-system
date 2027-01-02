@@ -226,6 +226,10 @@ export function normalizeTaskMetadata(value = {}) {
     throw new Error(`ATS hierarchy kind must be one of: ${HIERARCHY_KINDS.join(', ')}.`);
   }
   const claim = normalizeClaim(value.claim);
+  const claimGeneration = value.claimGeneration;
+  if (claimGeneration !== undefined && (!Number.isSafeInteger(claimGeneration) || claimGeneration < 1)) {
+    throw new Error('ATS metadata field "claimGeneration" must be a positive safe integer.');
+  }
   return {
     version: TASK_CONTEXT_VERSION,
     intent: {
@@ -253,6 +257,7 @@ export function normalizeTaskMetadata(value = {}) {
     links: (value.links || []).map(normalizeLink),
     references: (value.references || []).map(normalizeReference),
     ...(claim ? { claim } : {}),
+    ...(claimGeneration !== undefined ? { claimGeneration } : {}),
   };
 }
 
@@ -399,7 +404,7 @@ function mergeLinks(primary, secondary) {
 // zero-dependency emitter/parser covers exactly the shapes ATS writes: nested
 // maps, block sequences of string scalars, booleans, and numbers.
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
-const ATS_FRONTMATTER_KEYS = Object.freeze(['version', 'intent', 'lifecycle', 'security', 'hierarchy', 'claim']);
+const ATS_FRONTMATTER_KEYS = Object.freeze(['version', 'intent', 'lifecycle', 'security', 'hierarchy', 'claim', 'claimGeneration']);
 
 function needsYamlQuote(s) {
   return s === ''
@@ -548,6 +553,7 @@ function minimalMachine(m) {
   if (m.hierarchy.kind && m.hierarchy.kind !== 'unspecified') out.hierarchy = { kind: m.hierarchy.kind };
   if (Object.keys(security).length) out.security = security;
   if (m.claim) out.claim = { ...m.claim };
+  if (m.claimGeneration) out.claimGeneration = m.claimGeneration;
   if (Object.keys(out).length === 0) return {};
   // No `version` line in the emitted frontmatter: it reads as noise to both a
   // human and an agent. The schema version is implicit (parse fills it back in

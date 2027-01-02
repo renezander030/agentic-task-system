@@ -224,3 +224,17 @@ test('ready work leaves out tasks another agent holds and the next ready task ca
   const none = await claimNextReady(adapter, { agent: 'agent-4', now });
   assert.equal(none.action, 'none');
 });
+
+
+test('release and reacquire preserve increasing generations and reject the previous client', async () => {
+  const body = '---\r\nlabel: writing\r\n---\r\nHuman notes: C:\\work\\draft.md\r\n';
+  const adapter = plainAdapter([{ id: 't', title: 'Write the guide', content: body }]);
+  const first = await claimTask(adapter, ref('t'), { agent: 'worker', now: '2027-01-01T10:00:00Z' });
+  await releaseClaim(adapter, ref('t'), { agent: 'worker', generation: first.claim.generation });
+  assert.equal(parseTaskMetadata(adapter.tasks[0].content).claim, undefined);
+  const second = await claimTask(adapter, ref('t'), { agent: 'worker', now: '2027-01-01T10:01:00Z' });
+  assert.equal(second.claim.generation, first.claim.generation + 1);
+  await assert.rejects(releaseClaim(adapter, ref('t'), { agent: 'worker', generation: first.claim.generation }), { code: 'claim-stale-generation' });
+  await assert.rejects(renewClaim(adapter, ref('t'), { agent: 'worker', generation: first.claim.generation, leaseMs: 60000, now: '2027-01-01T10:02:00Z' }), { code: 'claim-stale-generation' });
+  assert.match(adapter.tasks[0].content, /Human notes: C:\\work\\draft\.md/);
+});
