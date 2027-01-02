@@ -202,3 +202,20 @@ test('legacy import paths containing replacement tokens remain literal and idemp
     assert.deepEqual(newAiMemoryEntries([changed], notes), [changed]);
   }
 });
+
+
+test('imports compare the latest version of each undated page, including reversions', () => {
+  const a = { path: 'notes/decision.md', type: 'Decision', title: 'Storage', body: 'Use a file.', tags: [] };
+  const b = { ...a, body: 'Use a database.' };
+  const other = { ...a, path: 'notes/other.md', body: 'Another page.' };
+  for (const legacy of [false, true]) {
+    let notes = entriesToNote([a]);
+    if (legacy) notes = notes.replace(aiMemoryMarker(a), () => '<!-- ai-memory:notes/decision.md@undated -->');
+    notes += '\n\n' + entriesToNote([b, other]);
+    assert.deepEqual(newAiMemoryEntries([b], notes), []);
+    assert.deepEqual(newAiMemoryEntries([a], notes), [a]);
+    notes += '\n\n' + entriesToNote([a]);
+    assert.deepEqual(newAiMemoryEntries([a, other], notes), []);
+    assert.deepEqual(newAiMemoryEntries([b], notes), [b]);
+  }
+});

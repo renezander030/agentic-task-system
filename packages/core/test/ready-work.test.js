@@ -287,3 +287,17 @@ test('incoming supersedes links hold completed external prerequisites and name t
     assert.deepEqual(reason.replacements.map((task) => task.taskId), ['new']);
   }
 });
+
+
+test('repeated claims and releases preserve every byte after the metadata', async () => {
+  for (const body of ['', 'Human notes.\n', '\n  Indented notes.\r\n\r\n', 'Human notes.\n\n## Related\n- related: [Guide](test://work/guide "ats:work/guide")\n\n## References\n- [Manual](https://example.com/manual)\n']) {
+    const adapter = plainAdapter([{ id: 't', title: 'Write the guide', content: body }]);
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      const claimed = await claimTask(adapter, ref('t'), { agent: 'worker' });
+      assert.equal(claimed.claim.generation, cycle);
+      assert.equal(adapter.tasks[0].content.replace(/^---\n[\s\S]*?\n---(?:\n\n|$)/, ''), body);
+      await releaseClaim(adapter, ref('t'), { agent: 'worker', generation: cycle });
+      assert.equal(adapter.tasks[0].content.replace(/^---\n[\s\S]*?\n---(?:\n\n|$)/, ''), body);
+    }
+  }
+});

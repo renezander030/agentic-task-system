@@ -3,13 +3,15 @@
 
 ## 0.23.0
 
-- Memory imports distinguish changed page content at the same path and timestamp, including shortened older pages, while unchanged old imports and paths with literal dollar signs remain idempotent.
+- Refresh transitive runtime and development dependencies within their existing ranges to address the cross-spawn, Hono, Node server and glob-matching advisories.
+
+- Memory imports distinguish changed page content at the same path and timestamp, including shortened older pages, while unchanged old imports and paths with literal dollar signs remain idempotent. Imports compare against the latest version of each page, so reverting to earlier content appends the reversion.
 
 - Ready work stays held by superseded or archived prerequisites even when they are completed or fetched outside the initial corpus, including retirement through incoming supersedes links. Invalid external prerequisite metadata is reported without stopping the ready list.
 
 - Composite retrieval names configured adapters that could not load and marks the result degraded while keeping available results.
 
-- Portable claims keep increasing their generation after release, so stale clients cannot renew or release a later claim.
+- Portable claims keep increasing their generation after release, so stale clients cannot renew or release a later claim. Claim and release updates preserve the task body byte for byte without adding blank lines.
 
 - Public composite writes apply global and sticky screening rules independently on every attempt.
 

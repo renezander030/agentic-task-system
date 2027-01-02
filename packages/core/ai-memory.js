@@ -169,22 +169,25 @@ export function aiMemoryMarker(entry) {
   return `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'}#${digest} -->`;
 }
 
-/** Entries whose marker is not yet in `existingNotes`. */
+/** Compare each page with its latest appended version, preserving import history. */
 export function newAiMemoryEntries(entries, existingNotes = '') {
   const notes = String(existingNotes || '');
+  const markers = [...notes.matchAll(/^<!-- ai-memory:(.*) -->$/gm)];
   return entries.filter((entry) => {
-    if (notes.includes(aiMemoryMarker(entry))) return false;
+    const latest = markers.findLast((marker) => {
+      const payload = marker[1];
+      return payload.slice(0, payload.lastIndexOf('@')) === entry.path;
+    });
+    if (!latest) return true;
+    if (latest[0] === aiMemoryMarker(entry)) return false;
     const legacy = `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'} -->`;
+    if (latest[0] !== legacy) return true;
     const rendered = entryToNote(entry).replace(aiMemoryMarker(entry), () => legacy);
-    let start = notes.indexOf(rendered);
-    while (start !== -1) {
-      const tail = notes.slice(start + rendered.length);
-      // Imported headings are nested below level three; a following section
-      // or entry ends this page, while more body text means it has changed.
-      if (!tail.trim() || /^\n{2,}#{1,3} /.test(tail)) return false;
-      start = notes.indexOf(rendered, start + rendered.length);
-    }
-    return true;
+    const start = notes.lastIndexOf('\n', latest.index - 2) + 1;
+    if (!notes.startsWith(rendered, start)) return true;
+    const tail = notes.slice(start + rendered.length);
+    // Compare the entire legacy entry, including removed trailing paragraphs.
+    return Boolean(tail.trim()) && !/^\n{2,}#{1,3} /.test(tail);
   });
 }
 

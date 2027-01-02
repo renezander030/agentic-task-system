@@ -645,6 +645,18 @@ export function writeTaskMetadata(content = '', metadata = {}) {
   const fmParts = [...foreign];
   if (Object.keys(minimal).length) fmParts.push(emitYaml(minimal, 0));
   const frontmatter = fmParts.length ? `---\n${fmParts.join('\n')}\n---` : '';
+  // A metadata-only edit leaves the body and its sections byte-for-byte intact.
+  // In particular, claim/release cycles must not accumulate separator lines or
+  // strip whitespace that belongs to the task's author.
+  if (frontmatter && blockMatches.length === 0) {
+    const previous = parseTaskMetadata(text);
+    if (JSON.stringify(links) === JSON.stringify(previous.links)
+        && JSON.stringify(references) === JSON.stringify(previous.references)) {
+      if (!fm) return text ? `${frontmatter}\n\n${text}` : frontmatter;
+      const ending = /\r?\n$/.exec(fm[0])?.[0] || '';
+      return frontmatter + ending + text.slice(fm[0].length);
+    }
+  }
   // Add-only: carry over any human-authored rows from the existing sections that
   // ATS does not manage, so a rewrite never drops what a person put there.
   const relatedExtras = unmanagedSectionLines(text, RELATED_SECTION_RE, RELATED_LINE_RE);
