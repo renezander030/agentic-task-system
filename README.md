@@ -32,6 +32,14 @@ This installs three packages with Node.js and npm: `@reneza/ats-mcp` provides th
   <br><em>One <code>ats find</code> across <strong>GitHub + Notion + TickTick</strong>. ATS ranks the available retrieval branches with RRF and retains result provenance.</em>
 </p>
 
+## What I use today
+
+I use **Drakt**, my custom-built replacement for TickTick, to manage all my work.
+
+On top of Drakt, I use **Orca** for software development and always-on agents.
+
+ATS has evolved into its successor, the **Drakt CLI**, which gives agents command-line access to my work in Drakt.
+
 ## Architecture and trust boundaries
 
 ATS separates the authoritative record from the retrieval machinery around it:
