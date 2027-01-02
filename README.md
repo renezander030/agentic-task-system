@@ -397,8 +397,8 @@ For the agent-side operating model, see [`docs/task-graph-for-agents.md`](docs/t
 - **Repeatable public-write screening.** Composite redaction rules check each public create or update independently, including patterns with global (`g`) or sticky (`y`) flags.
 - **Visible missing backends.** When a configured composite child cannot load, `ats find` keeps healthy results and names the missing child in its warnings with `degraded: true`. Repeated queries retain that warning until children are reloaded.
 - **Claim history survives release.** After `ats tasks update PROJECT TASK --release --agent NAME` and a later claim, the generation keeps increasing. A stale client using `--generation` is refused even when it uses the same agent name.
-- **Retired prerequisites keep work held.** `ats tasks ready` holds dependents of superseded or archived prerequisites even when those prerequisites are completed or fetched separately. Relink work to the current prerequisite before proceeding.
-- **Changed imports stay visible.** `ats memory import` identifies content as well as path and generated timestamp. Changed undated pages or reused timestamps append a new version; unchanged imports remain idempotent. Older markers are reused when their stored entry matches the current rendered page.
+- **Retired prerequisites keep work held.** `ats tasks ready` holds dependents of superseded or archived prerequisites even when those prerequisites are completed or fetched separately. Incoming `supersedes` links also hold completed prerequisites fetched separately. Invalid external prerequisite metadata is reported without stopping unrelated ready work. Relink work to the current prerequisite before proceeding.
+- **Changed imports stay visible.** `ats memory import` identifies content as well as path and generated timestamp. Changed undated pages or reused timestamps append a new version; unchanged imports remain idempotent. Older markers are reused when their complete stored entry matches the current rendered page, including paths with literal dollar signs. Removing trailing words or paragraphs imports a changed version.
 
 ## Working on ATS
 

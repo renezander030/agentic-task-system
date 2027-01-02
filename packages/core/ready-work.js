@@ -203,9 +203,21 @@ export async function readyWork(adapter, { projectId, agent, includeClaimed = fa
   }
 
   function supersededInfo(key, task) {
-    const lifecycle = state.tasks.has(key)
-      ? lifecycleForKey(key, state)
-      : evaluateLifecycle(parseTaskMetadata(task.content || ''), { now: at });
+    let lifecycle;
+    if (state.tasks.has(key)) {
+      lifecycle = lifecycleForKey(key, state);
+    } else {
+      let metadata;
+      try { metadata = parseTaskMetadata(task.content || ''); } catch (err) {
+        if (!state.errorsByKey.has(key)) {
+          const detail = { projectId: task.projectId, taskId: task.id, error: err.message };
+          state.errors.push(detail);
+          state.errorsByKey.set(key, detail);
+        }
+        metadata = {};
+      }
+      lifecycle = evaluateLifecycle(metadata, { now: at, supersededBy: state.supersededBy.get(key) || [] });
+    }
     const retired = lifecycle.status !== 'active' || lifecycle.reasons.includes('superseded-by-link');
     if (!retired) return null;
     const replacements = (state.supersededBy.get(key) || []).map((k) => {

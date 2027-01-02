@@ -3,9 +3,9 @@
 
 ## 0.23.0
 
-- Memory imports distinguish changed page content at the same path and timestamp, while unchanged old imports still remain idempotent.
+- Memory imports distinguish changed page content at the same path and timestamp, including shortened older pages, while unchanged old imports and paths with literal dollar signs remain idempotent.
 
-- Ready work stays held by superseded or archived prerequisites even when they are completed or fetched outside the initial corpus.
+- Ready work stays held by superseded or archived prerequisites even when they are completed or fetched outside the initial corpus, including retirement through incoming supersedes links. Invalid external prerequisite metadata is reported without stopping the ready list.
 
 - Composite retrieval names configured adapters that could not load and marks the result degraded while keeping available results.
 

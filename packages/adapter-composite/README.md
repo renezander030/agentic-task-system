@@ -120,3 +120,5 @@ Main repo: [agentic-task-system](https://github.com/renezander030/agentic-task-s
 ```sh
 node --test     # offline unit tests (fake child adapters)
 ```
+
+When a configured backend cannot load, retrieval stays degraded and does not cache the partial corpus. Each query fetches the healthy backends again until all configured backends are available.

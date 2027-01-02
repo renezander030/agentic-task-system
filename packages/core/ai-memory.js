@@ -175,7 +175,16 @@ export function newAiMemoryEntries(entries, existingNotes = '') {
   return entries.filter((entry) => {
     if (notes.includes(aiMemoryMarker(entry))) return false;
     const legacy = `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'} -->`;
-    return !notes.includes(entryToNote(entry).replace(aiMemoryMarker(entry), legacy));
+    const rendered = entryToNote(entry).replace(aiMemoryMarker(entry), () => legacy);
+    let start = notes.indexOf(rendered);
+    while (start !== -1) {
+      const tail = notes.slice(start + rendered.length);
+      // Imported headings are nested below level three; a following section
+      // or entry ends this page, while more body text means it has changed.
+      if (!tail.trim() || /^\n{2,}#{1,3} /.test(tail)) return false;
+      start = notes.indexOf(rendered, start + rendered.length);
+    }
+    return true;
   });
 }
 

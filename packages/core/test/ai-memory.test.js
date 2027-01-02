@@ -177,3 +177,28 @@ test('import identity includes content when a page path or timestamp is reused',
   assert.deepEqual(newAiMemoryEntries([entry], legacy), []);
   assert.deepEqual(newAiMemoryEntries([changed], legacy), [changed]);
 });
+
+
+test('legacy import identity notices removed paragraphs and trailing words between imported entries', () => {
+  const original = { path: 'notes/decision.md', type: 'Decision', title: 'Storage', body: 'Use a local file.\n\nKeep a backup.', tags: [] };
+  const next = { ...original, path: 'notes/next.md', title: 'Next', body: 'Second entry.' };
+  const notes = entriesToNote([original, next]).replace(aiMemoryMarker(original), () => '<!-- ai-memory:notes/decision.md@undated -->');
+  for (const body of ['Use a local file.', 'Use a local file.\n\nKeep a']) {
+    const shortened = { ...original, body };
+    assert.deepEqual(newAiMemoryEntries([shortened], notes), [shortened]);
+  }
+  assert.deepEqual(newAiMemoryEntries([original], notes), []);
+  const atEnd = entriesToNote([original]).replace(aiMemoryMarker(original), () => '<!-- ai-memory:notes/decision.md@undated -->');
+  assert.deepEqual(newAiMemoryEntries([{ ...original, body: 'Use a local file.' }], atEnd), [{ ...original, body: 'Use a local file.' }]);
+});
+
+test('legacy import paths containing replacement tokens remain literal and idempotent', () => {
+  for (const path of ['notes/$&.md', 'notes/$$.md', 'notes/$`.md', "notes/$'.md", 'C:\\work\\$&.md']) {
+    const entry = { path, type: 'Decision', title: 'Storage', body: 'Use a local file.', tags: [] };
+    const legacy = `<!-- ai-memory:${path}@undated -->`;
+    const notes = entriesToNote([entry]).replace(aiMemoryMarker(entry), () => legacy);
+    assert.deepEqual(newAiMemoryEntries([entry], notes), [], path);
+    const changed = { ...entry, body: 'Use a database.' };
+    assert.deepEqual(newAiMemoryEntries([changed], notes), [changed]);
+  }
+});

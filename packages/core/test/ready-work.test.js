@@ -254,3 +254,36 @@ test('completed retired dependencies hold work inside and outside the fetched co
     assert.equal(held.reasons[0].blocker.status, 'superseded');
   }
 });
+
+
+test('invalid external prerequisite metadata leaves unrelated work ready and reports incomplete metadata', async () => {
+  const adapter = plainAdapter([
+    { id: 'old', title: 'Old plan', status: 'completed', content: '---\nlifecycle:\n  status: paused\n---\n' },
+    { id: 'go', title: 'Go', content: writeTaskMetadata('', { links: [{ type: 'depends-on', ...ref('old') }] }) },
+    { id: 'free', title: 'Free', priority: 5 },
+  ]);
+  adapter.bulkFetch = async () => adapter.tasks.filter((task) => task.id !== 'old');
+  const result = await readyWork(adapter);
+  assert.deepEqual(ids(result.ready), ['free', 'go']);
+  assert.equal(result.complete, false);
+  assert.equal(result.metadataErrors.length, 1);
+  assert.equal(result.metadataErrors[0].taskId, 'old');
+  assert.equal((await claimNextReady(adapter, { agent: 'worker' })).task.taskId, 'free');
+});
+
+test('incoming supersedes links hold completed external prerequisites and name their replacements', async () => {
+  for (const outside of [false, true]) {
+    const adapter = plainAdapter([
+      { id: 'old', title: 'Old plan', status: 'completed' },
+      { id: 'new', title: 'New plan', content: writeTaskMetadata('', { links: [{ type: 'supersedes', ...ref('old') }] }) },
+      { id: 'go', title: 'Go', content: writeTaskMetadata('', { links: [{ type: 'depends-on', ...ref('old') }] }) },
+    ]);
+    if (outside) adapter.bulkFetch = async () => adapter.tasks.filter((task) => task.id !== 'old');
+    const result = await readyWork(adapter);
+    assert.deepEqual(ids(result.ready), ['new']);
+    const reason = result.held.find((task) => task.taskId === 'go').reasons[0];
+    assert.equal(reason.code, 'superseded-dependency');
+    assert.equal(reason.blocker.status, 'superseded');
+    assert.deepEqual(reason.replacements.map((task) => task.taskId), ['new']);
+  }
+});
