@@ -95,3 +95,35 @@ test('--full forces a full refresh even when the adapter supports delta', async 
   assert.equal(res.mode, 'full');
   assert.equal(deltaCalled, false);
 });
+
+
+test('delta refresh preserves explicit projects in the replacement group', async () => {
+  corpusCache.clear();
+  const first = T('1', { projectId: 'writing', title: 'Release guide' });
+  const second = T('1', { projectId: 'client-work', title: 'Release checklist' });
+  corpusCache.write([first, second], { cursor: 'one' });
+  const updated = { ...second, title: 'Updated checklist' };
+  const result = await syncCorpusCache({ bulkFetchDelta: async () => ({ tasks: [first, updated], cursor: 'two' }) });
+  assert.equal(result.size, 2);
+  assert.deepEqual(corpusCache.readAny().tasks, [first, updated]);
+  // The documented removedIds contract still removes every matching raw ID.
+  await syncCorpusCache({ bulkFetchDelta: async () => ({ tasks: [], removedIds: ['1'] }) });
+  assert.deepEqual(corpusCache.readAny().tasks, []);
+});
+
+
+test('delta project moves replace the old identity and preserve both explicit delta projects', async () => {
+  for (const delta of [[T('1', { projectId: 'B' })], [T('1', { projectId: 'A' }), T('1', { projectId: 'B' })]]) {
+    corpusCache.write([T('1', { projectId: 'A' })]);
+    await syncCorpusCache({ bulkFetchDelta: async () => ({ tasks: delta }) });
+    assert.deepEqual(corpusCache.readAny().tasks, delta);
+  }
+});
+
+test('delta replaces every cached copy of a changed ID with the complete delta group', async () => {
+  const first = T('1', { projectId: 'A' });
+  const second = T('1', { projectId: 'B' });
+  corpusCache.write([first, second]);
+  await syncCorpusCache({ bulkFetchDelta: async () => ({ tasks: [second] }) });
+  assert.deepEqual(corpusCache.readAny().tasks, [second]);
+});

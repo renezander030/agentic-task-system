@@ -224,3 +224,80 @@ test('ready work leaves out tasks another agent holds and the next ready task ca
   const none = await claimNextReady(adapter, { agent: 'agent-4', now });
   assert.equal(none.action, 'none');
 });
+
+
+test('release and reacquire preserve increasing generations and reject the previous client', async () => {
+  const body = '---\r\nlabel: writing\r\n---\r\nHuman notes: C:\\work\\draft.md\r\n';
+  const adapter = plainAdapter([{ id: 't', title: 'Write the guide', content: body }]);
+  const first = await claimTask(adapter, ref('t'), { agent: 'worker', now: '2027-01-01T10:00:00Z' });
+  await releaseClaim(adapter, ref('t'), { agent: 'worker', generation: first.claim.generation });
+  assert.equal(parseTaskMetadata(adapter.tasks[0].content).claim, undefined);
+  const second = await claimTask(adapter, ref('t'), { agent: 'worker', now: '2027-01-01T10:01:00Z' });
+  assert.equal(second.claim.generation, first.claim.generation + 1);
+  await assert.rejects(releaseClaim(adapter, ref('t'), { agent: 'worker', generation: first.claim.generation }), { code: 'claim-stale-generation' });
+  await assert.rejects(renewClaim(adapter, ref('t'), { agent: 'worker', generation: first.claim.generation, leaseMs: 60000, now: '2027-01-01T10:02:00Z' }), { code: 'claim-stale-generation' });
+  assert.match(adapter.tasks[0].content, /Human notes: C:\\work\\draft\.md/);
+});
+
+
+test('completed retired dependencies hold work inside and outside the fetched corpus', async () => {
+  for (const outside of [false, true]) {
+    const adapter = plainAdapter([
+      { id: 'old', title: 'Retired decision', status: 'completed', content: writeTaskMetadata('', { lifecycle: { status: 'superseded' } }) },
+      { id: 'execute', title: 'Execute the plan', content: writeTaskMetadata('', { links: [{ type: 'depends-on', projectId: 'work', taskId: 'old' }] }) },
+    ]);
+    if (outside) adapter.bulkFetch = async () => adapter.tasks.filter((task) => task.id !== 'old');
+    const result = await readyWork(adapter);
+    assert.deepEqual(ids(result.ready), []);
+    const held = result.held.find((task) => task.taskId === 'execute');
+    assert.equal(held.reasons[0].code, 'superseded-dependency');
+    assert.equal(held.reasons[0].blocker.status, 'superseded');
+  }
+});
+
+
+test('invalid external prerequisite metadata leaves unrelated work ready and reports incomplete metadata', async () => {
+  const adapter = plainAdapter([
+    { id: 'old', title: 'Old plan', status: 'completed', content: '---\nlifecycle:\n  status: paused\n---\n' },
+    { id: 'go', title: 'Go', content: writeTaskMetadata('', { links: [{ type: 'depends-on', ...ref('old') }] }) },
+    { id: 'free', title: 'Free', priority: 5 },
+  ]);
+  adapter.bulkFetch = async () => adapter.tasks.filter((task) => task.id !== 'old');
+  const result = await readyWork(adapter);
+  assert.deepEqual(ids(result.ready), ['free', 'go']);
+  assert.equal(result.complete, false);
+  assert.equal(result.metadataErrors.length, 1);
+  assert.equal(result.metadataErrors[0].taskId, 'old');
+  assert.equal((await claimNextReady(adapter, { agent: 'worker' })).task.taskId, 'free');
+});
+
+test('incoming supersedes links hold completed external prerequisites and name their replacements', async () => {
+  for (const outside of [false, true]) {
+    const adapter = plainAdapter([
+      { id: 'old', title: 'Old plan', status: 'completed' },
+      { id: 'new', title: 'New plan', content: writeTaskMetadata('', { links: [{ type: 'supersedes', ...ref('old') }] }) },
+      { id: 'go', title: 'Go', content: writeTaskMetadata('', { links: [{ type: 'depends-on', ...ref('old') }] }) },
+    ]);
+    if (outside) adapter.bulkFetch = async () => adapter.tasks.filter((task) => task.id !== 'old');
+    const result = await readyWork(adapter);
+    assert.deepEqual(ids(result.ready), ['new']);
+    const reason = result.held.find((task) => task.taskId === 'go').reasons[0];
+    assert.equal(reason.code, 'superseded-dependency');
+    assert.equal(reason.blocker.status, 'superseded');
+    assert.deepEqual(reason.replacements.map((task) => task.taskId), ['new']);
+  }
+});
+
+
+test('repeated claims and releases preserve every byte after the metadata', async () => {
+  for (const body of ['', 'Human notes.\n', '\n  Indented notes.\r\n\r\n', 'Human notes.\n\n## Related\n- related: [Guide](test://work/guide "ats:work/guide")\n\n## References\n- [Manual](https://example.com/manual)\n']) {
+    const adapter = plainAdapter([{ id: 't', title: 'Write the guide', content: body }]);
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      const claimed = await claimTask(adapter, ref('t'), { agent: 'worker' });
+      assert.equal(claimed.claim.generation, cycle);
+      assert.equal(adapter.tasks[0].content.replace(/^---\n[\s\S]*?\n---(?:\n\n|$)/, ''), body);
+      await releaseClaim(adapter, ref('t'), { agent: 'worker', generation: cycle });
+      assert.equal(adapter.tasks[0].content.replace(/^---\n[\s\S]*?\n---(?:\n\n|$)/, ''), body);
+    }
+  }
+});

@@ -162,3 +162,84 @@ test('a task exports as an OKF v0.2 bundle that reads back as one Note', () => {
     fs.rmSync(out, { recursive: true, force: true });
   }
 });
+
+
+test('import identity includes content when a page path or timestamp is reused', () => {
+  const entry = { path: 'notes/decision.md', type: 'Decision', title: 'Storage', body: 'Use a local file.', tags: [] };
+  const notes = entriesToNote([entry]);
+  assert.deepEqual(newAiMemoryEntries([entry], notes), []);
+  const changed = { ...entry, body: 'Use a database.' };
+  assert.deepEqual(newAiMemoryEntries([changed], notes), [changed]);
+  const stamped = { ...entry, generatedAt: '2027-01-01T10:00:00Z' };
+  const other = { ...stamped, body: changed.body };
+  assert.deepEqual(newAiMemoryEntries([other], entriesToNote([stamped])), [other]);
+  const legacy = notes.replace(aiMemoryMarker(entry), '<!-- ai-memory:notes/decision.md@undated -->');
+  assert.deepEqual(newAiMemoryEntries([entry], legacy), []);
+  assert.deepEqual(newAiMemoryEntries([changed], legacy), [changed]);
+});
+
+
+test('legacy import identity notices removed paragraphs and trailing words between imported entries', () => {
+  const original = { path: 'notes/decision.md', type: 'Decision', title: 'Storage', body: 'Use a local file.\n\nKeep a backup.', tags: [] };
+  const next = { ...original, path: 'notes/next.md', title: 'Next', body: 'Second entry.' };
+  const notes = entriesToNote([original, next]).replace(aiMemoryMarker(original), () => '<!-- ai-memory:notes/decision.md@undated -->');
+  for (const body of ['Use a local file.', 'Use a local file.\n\nKeep a']) {
+    const shortened = { ...original, body };
+    assert.deepEqual(newAiMemoryEntries([shortened], notes), [shortened]);
+  }
+  assert.deepEqual(newAiMemoryEntries([original], notes), []);
+  const atEnd = entriesToNote([original]).replace(aiMemoryMarker(original), () => '<!-- ai-memory:notes/decision.md@undated -->');
+  assert.deepEqual(newAiMemoryEntries([{ ...original, body: 'Use a local file.' }], atEnd), [{ ...original, body: 'Use a local file.' }]);
+});
+
+test('legacy import paths containing replacement tokens remain literal and idempotent', () => {
+  for (const path of ['notes/$&.md', 'notes/$$.md', 'notes/$`.md', "notes/$'.md", 'C:\\work\\$&.md']) {
+    const entry = { path, type: 'Decision', title: 'Storage', body: 'Use a local file.', tags: [] };
+    const legacy = `<!-- ai-memory:${path}@undated -->`;
+    const notes = entriesToNote([entry]).replace(aiMemoryMarker(entry), () => legacy);
+    assert.deepEqual(newAiMemoryEntries([entry], notes), [], path);
+    const changed = { ...entry, body: 'Use a database.' };
+    assert.deepEqual(newAiMemoryEntries([changed], notes), [changed]);
+  }
+});
+
+
+test('imports compare the latest version of each undated page, including reversions', () => {
+  const a = { path: 'notes/decision.md', type: 'Decision', title: 'Storage', body: 'Use a file.', tags: [] };
+  const b = { ...a, body: 'Use a database.' };
+  const other = { ...a, path: 'notes/other.md', body: 'Another page.' };
+  for (const legacy of [false, true]) {
+    for (const newline of ['\n', '\r\n']) {
+      let notes = entriesToNote([a]);
+      if (legacy) notes = notes.replace(aiMemoryMarker(a), () => '<!-- ai-memory:notes/decision.md@undated -->');
+      notes += '\n\n' + entriesToNote([b, other]);
+      notes = notes.replaceAll('\n', newline);
+      assert.deepEqual(newAiMemoryEntries([b], notes), []);
+      assert.deepEqual(newAiMemoryEntries([a], notes), [a]);
+      notes += '\n\n' + entriesToNote([a]);
+      assert.deepEqual(newAiMemoryEntries([a, other], notes), []);
+      assert.deepEqual(newAiMemoryEntries([b], notes), [b]);
+    }
+  }
+});
+
+
+test('memory transport table distinguishes content edits from line endings and trailing whitespace', async () => {
+  const { memoryTransportRows } = await import('./memory-transport-fixture.js');
+  const rows = memoryTransportRows({ entriesToNote, aiMemoryMarker, newAiMemoryEntries });
+  assert.equal(rows.length, 1944);
+  for (const row of rows) {
+    assert.equal(row.actual, row.expected, JSON.stringify(row));
+    assert.equal(row.repeat, 0, JSON.stringify(row));
+  }
+});
+
+
+test('canonical import digests retain metadata edits and meaningful whitespace', () => {
+  const entry = { path: 'a.md', type: 'Note', title: 'A', body: '  indent\ntext with  space', tags: [], generatedBy: 'writer-one' };
+  const notes = entriesToNote([entry]);
+  for (const change of [{ generatedBy: 'writer-two' }, { body: 'indent\ntext with  space' }, { body: '  indent\ntext with space' }]) {
+    assert.equal(newAiMemoryEntries([{ ...entry, ...change }], notes).length, 1);
+  }
+  assert.equal(newAiMemoryEntries([{ ...entry, body: '  indent\r\ntext with  space  \r\n' }], notes).length, 0);
+});

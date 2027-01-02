@@ -72,6 +72,7 @@ export interface TaskMetadata {
   security: TaskSecurity;
   links: TaskLink[];
   claim?: TaskClaim;
+  claimGeneration?: number;
 }
 
 export interface TaskClaim {

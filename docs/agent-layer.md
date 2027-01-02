@@ -82,7 +82,7 @@ Link types are `blocks`, `depends-on`, `parent`, `conflicts-with`, `supports`, `
 
 ## Ready work and claims
 
-`ats tasks ready` reads ready work from these links on any adapter. A task is held while a `depends-on` target or a task that `blocks` it is open, while its parent is held, while a dependency it waits on was superseded or archived (the replacement is named; relink to it), or while another agent holds a live claim on it. `--held` lists each held task with its reasons. Adapters with their own dependency engine (Beads) answer natively; `--links` forces the link view there. Links that would make tasks wait on each other in a loop are refused when they are added.
+`ats tasks ready` reads ready work from these links on any adapter. A task is held while a `depends-on` target or a task that `blocks` it is open, while its parent is held, while a dependency it waits on was superseded or archived (the replacement is named; relink to it), or while another agent holds a live claim on it. Superseded or archived dependencies remain holds even when completed, including prerequisites fetched outside the initial corpus. `--held` lists each held task with its reasons. Adapters with their own dependency engine (Beads) answer natively; `--links` forces the link view there. Links that would make tasks wait on each other in a loop are refused when they are added.
 
 ```bash
 ats tasks ready --held
@@ -92,7 +92,7 @@ ats tasks update PROJECT TASK --renew --agent worker-1 --lease 30m --generation 
 ats tasks update PROJECT TASK --release --agent worker-1 --generation 2
 ```
 
-A claim is stored in the task's frontmatter as `claim: { agent, claimedAt, expiresAt?, generation }`. It is written only on the body it was decided on and read back; a second agent is refused with exit 3 while the claim is live. An expired lease can be taken over, which increments the generation; renew and release with `--generation` are refused once the claim has moved on, so a stale client cannot act for its successor. Claims pass the same approval gate and land in the action ledger as other writes. On backends without compare-and-swap, the read-back is what detects a lost race: the losing call reports `claim-lost` instead of claiming success.
+A claim is stored in the task's frontmatter as `claim: { agent, claimedAt, expiresAt?, generation }`. It is written only on the body it was decided on and read back; a second agent is refused with exit 3 while the claim is live. The last generation is retained as `claimGeneration` after release. Both a later claim and taking over an expired lease increment it; renew and release with `--generation` are refused once the claim has moved on, so a stale client cannot act for its successor. Claims pass the same approval gate and land in the action ledger as other writes. On backends without compare-and-swap, the read-back is what detects a lost race: the losing call reports `claim-lost` instead of claiming success.
 
 ## Exploration promotion and hierarchy
 

@@ -392,6 +392,26 @@ ATS tests managed metadata rewrites for preservation of human-authored fields, r
 
 For the agent-side operating model, see [`docs/task-graph-for-agents.md`](docs/task-graph-for-agents.md): task text is the human projection, but the execution layer needs structured links, proof commands, review requirements, and writeback targets.
 
+## Reliability in 0.23.0
+
+- **Separate project identities.** Retrieval keeps tasks with the same ID in different projects separate, including completed history, reranking and source-agreement checks. For example, issue `1` in two repositories remains two results. A search hit with a missing project, short project ID or different letter case is reconciled with its unique corpus task; explicit conflicting projects stay separate. Delta refresh replaces a moved task by ID using every project supplied in that ID's complete delta group.
+
+- **Distinct retrieval agreement.** Repeated hits from one named branch contribute once per task. `--min-sources 2` requires two distinct branch names, and `--explain` reports one contribution per source.
+
+- **Stable embedding ranks.** Adapter-provided embeddings keep cosine order for very small or large finite values. Zero, empty, mismatched and non-finite vectors stay excluded from dense results.
+
+- **Valid result counts.** Task commands require a positive safe integer for `--limit`; zero, negative, fractional and malformed counts fail before loading an adapter. Core `find` and `similar` enforce the same rule.
+
+- **Repeatable public-write screening.** Composite redaction rules check each public create or update independently, including patterns with global (`g`) or sticky (`y`) flags.
+- **Visible missing backends.** When a configured composite child cannot load, `ats find` keeps healthy results and names the missing child in its warnings with `degraded: true`. Repeated queries retain that warning until children are reloaded.
+- **Claim history survives release.** After `ats tasks update PROJECT TASK --release --agent NAME` and a later claim, the generation keeps increasing. A stale client using `--generation` is refused even when it uses the same agent name. Repeated claims and releases preserve the task body byte for byte, including its whitespace and existing relationship sections.
+- **Retired prerequisites keep work held.** `ats tasks ready` holds dependents of superseded or archived prerequisites even when those prerequisites are completed or fetched separately. Incoming `supersedes` links also hold completed prerequisites fetched separately. Invalid external prerequisite metadata is reported without stopping unrelated ready work. Relink work to the current prerequisite before proceeding.
+- **Changed imports stay visible.** `ats memory import` compares the latest entry for a source label, page path and generated date; the CLI uses the bundle directory name as the source label. Use distinct directory names for distinct bundles sharing a path, especially undated pages. Direct callers can supply the same `{ source }` to `newAiMemoryEntries` and `entriesToNote`; without a label only path/date can distinguish bundles. Changed content, shortening and reversions append a version. Only a marker directly below an entry title counts, so a page may quote its own marker. LF, CRLF, mixed endings and trailing line/note whitespace are transport differences, including headings rendered by v0.22.0. Indentation and internal spaces remain content. Current canonical digests preserve metadata changes and avoid repeat imports after personal edits to task notes. Older digestless and raw-digest entries require a complete stored-entry text match: personal edits inside or after a legacy entry can cause one conservative extra import after upgrading, including a paragraph, checkbox, `---` rule, `####` or `##` section (with or without a blank line), or text between entries. Subsequent imports add zero. Invisible metadata in digestless imports cannot be recovered.
+
+Project identity in retrieval compares full project IDs for equality apart from letter case. Shared beginnings are separate projects, even when one name is the complete beginning of another. Adapters returning shortened display IDs must also supply `fullProjectId`; projectless hits agree only when their task ID identifies exactly one project. The `--project` selector still accepts prefixes as a selection convenience.
+
+Memory markers count directly below their entry title, independently of Markdown fences in pages or personal notes. Identical content already stored for the same path and generated date is reused across renamed bundle folders and moved pages. Separate bundles retain their own latest content, so changing and reverting a page remains visible. Renaming an import heading can detach its source label and cause one extra import, including for entries written by this version.
+
 ## Working on ATS
 
 Contributions welcome — bug fixes and especially new adapters under `packages/adapter-*`.
@@ -403,7 +423,7 @@ so it stops re-reading the whole tree each session.
 
 ## Releases and license
 
-**v0.17.0** adds blocker-aware Beads ready retrieval, named atomic claims, native dependency writes, and real CLI concurrency checks. It also fixes named undo selection and refreshes compatible dependencies. Full history: [`CHANGELOG.md`](CHANGELOG.md).
+**v0.23.0** strengthens public-write screening, composite retrieval warnings, portable claims, retired prerequisites, and changed memory imports. Delta refresh and similarity candidates also retain equal IDs from different projects; the existing raw `removedIds` delta contract still removes every matching ID. Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
 MIT. See [LICENSE](LICENSE).
 
