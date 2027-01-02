@@ -190,11 +190,6 @@ function nestHeadings(body) {
   }).join('\n');
 }
 
-/**
- * Render entries as one markdown block for a task's notes. Each entry keeps
- * its OKF type, title, provenance and an invisible marker.
- * Returns '' when there is nothing to add.
- */
 function entryToNote(entry) {
   const prov = [entry.agent && `agent ${entry.agent}`, entry.sessionId && `session ${entry.sessionId}`, entry.generatedAt]
     .filter(Boolean).join(' · ');
@@ -206,6 +201,11 @@ function entryToNote(entry) {
   return lines.join('\n');
 }
 
+/**
+ * Render entries as one markdown block for a task's notes. Each entry keeps
+ * its OKF type, title, provenance and an invisible marker.
+ * Returns '' when there is nothing to add.
+ */
 export function entriesToNote(entries, opts = {}) {
   if (!entries.length) return '';
   const label = opts.source ? ` from ${opts.source}` : '';

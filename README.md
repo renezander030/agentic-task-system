@@ -392,6 +392,14 @@ ATS tests managed metadata rewrites for preservation of human-authored fields, r
 
 For the agent-side operating model, see [`docs/task-graph-for-agents.md`](docs/task-graph-for-agents.md): task text is the human projection, but the execution layer needs structured links, proof commands, review requirements, and writeback targets.
 
+## Reliability in 0.23.0
+
+- **Repeatable public-write screening.** Composite redaction rules check each public create or update independently, including patterns with global (`g`) or sticky (`y`) flags.
+- **Visible missing backends.** When a configured composite child cannot load, `ats find` keeps healthy results and names the missing child in its warnings with `degraded: true`. Repeated queries retain that warning until children are reloaded.
+- **Claim history survives release.** After `ats tasks update PROJECT TASK --release --agent NAME` and a later claim, the generation keeps increasing. A stale client using `--generation` is refused even when it uses the same agent name.
+- **Retired prerequisites keep work held.** `ats tasks ready` holds dependents of superseded or archived prerequisites even when those prerequisites are completed or fetched separately. Relink work to the current prerequisite before proceeding.
+- **Changed imports stay visible.** `ats memory import` identifies content as well as path and generated timestamp. Changed undated pages or reused timestamps append a new version; unchanged imports remain idempotent. Older markers are reused when their stored entry matches the current rendered page.
+
 ## Working on ATS
 
 Contributions welcome — bug fixes and especially new adapters under `packages/adapter-*`.
@@ -403,20 +411,8 @@ so it stops re-reading the whole tree each session.
 
 ## Releases and license
 
-**v0.17.0** adds blocker-aware Beads ready retrieval, named atomic claims, native dependency writes, and real CLI concurrency checks. It also fixes named undo selection and refreshes compatible dependencies. Full history: [`CHANGELOG.md`](CHANGELOG.md).
+**v0.23.0** strengthens public-write screening, composite retrieval warnings, portable claims, retired prerequisites, and changed memory imports. Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
 MIT. See [LICENSE](LICENSE).
 
 If ATS is useful, consider a ⭐ — it helps others find it.
-
-### Composite write screening
-
-Composite redaction rules check each public write independently. Global (`g`) and sticky (`y`) regular expressions keep screening repeated create and update requests.
-
-Portable claim generations keep increasing after `ats tasks update PROJECT TASK --release --agent NAME` and a later claim. Metadata retains the last `claimGeneration` after release; callers passing `--generation` can reject an older client even when it uses the same agent name.
-
-When a configured composite child is missing or fails during import, `ats find` keeps results from healthy children and includes that child in its warnings with `degraded: true`. Repeated queries retain the warning until the process reloads its children.
-
-`ats tasks ready` keeps dependents held by superseded or archived prerequisites even when the prerequisite is already completed. The same check applies when ATS fetches the prerequisite separately; relink work to its current prerequisite before proceeding.
-
-`ats memory import` identifies imported content as well as its path and generated timestamp. A changed undated page, or changed content with a reused timestamp, appends as a new version. Unchanged imports remain idempotent; older import markers are reused when their stored entry matches the current rendered page.
