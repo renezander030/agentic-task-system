@@ -176,39 +176,74 @@ export function aiMemoryMarker(entry) {
   return `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'}#v2:${digest} -->`;
 }
 
-/** Compare each page with its latest appended version, preserving import history. */
-export function newAiMemoryEntries(entries, existingNotes = '') {
-  const notes = noteText(existingNotes || '');
-  const markers = [...notes.matchAll(/<!-- ai-memory:([^\r\n]*?) -->/g)];
-  return entries.filter((entry) => {
-    const latest = markers.findLast((marker) => {
-      const payload = marker[1];
-      return payload.slice(0, payload.lastIndexOf('@')) === entry.path;
-    });
-    if (!latest) return true;
-    if (latest[0] === aiMemoryMarker(entry)) return false;
-    const legacy = `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'} -->`;
-    if (latest[0] !== legacy) {
-      const prefix = `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'}#`;
-      if (!latest[0].startsWith(prefix)) return true;
-      // Versioned digests already describe canonical content, including metadata
-      // absent from the rendered note. Older raw-byte digests use the same
-      // complete-render comparison as digestless markers for transport recovery.
-      if (!/^[a-f0-9]{16} -->$/.test(latest[0].slice(prefix.length))) return true;
+// Read only structural markers: the line immediately below an entry title,
+// outside code fences. Body examples and quoted markers cannot own an entry.
+function importedEntries(notes) {
+  const entries = [];
+  const lines = notes.split('\n');
+  let source;
+  let fence;
+  let offset = 0;
+  let previous;
+  let previousOffset = 0;
+  for (const line of lines) {
+    const delimiter = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (delimiter) {
+      if (!fence) fence = delimiter;
+      else if (delimiter[0] === fence[0] && delimiter.length >= fence.length) fence = undefined;
+    } else if (!fence) {
+      const section = /^## ai-memory import(?: from (.*))?$/.exec(line);
+      if (section) {
+        if (entries.length) entries[entries.length - 1].end = offset;
+        source = section[1];
+      }
+      const marker = /^<!-- ai-memory:(.*) -->$/.exec(line);
+      if (marker && /^### /.test(previous || '')) {
+        if (entries.length && entries[entries.length - 1].end == null) entries[entries.length - 1].end = previousOffset;
+        entries.push({ marker: marker[0], payload: marker[1], source, start: previousOffset });
+      }
     }
-    const rendered = noteText(entryToNote(entry)).replace(aiMemoryMarker(entry), () => latest[0]);
-    const start = notes.lastIndexOf('\n', latest.index - 2) + 1;
-    if (!notes.startsWith(rendered, start)) return true;
-    const tail = notes.slice(start + rendered.length);
-    // Compare the entire legacy entry, including removed trailing paragraphs.
-    return Boolean(tail.trim()) && !/^\n{2,}#{1,3} /.test(tail);
+    previous = line;
+    previousOffset = offset;
+    offset += line.length + 1;
+  }
+  return entries.map(entry => ({ ...entry, text: notes.slice(entry.start, entry.end).trimEnd() }));
+}
+
+/**
+ * Compare the latest entry for source/path/date. A canonical digest proves
+ * known content; digestless v0.22 entries require complete rendered equality.
+ * Personal edits to legacy text append once because their origin is unknown.
+ */
+export function newAiMemoryEntries(entries, existingNotes = '', { source } = {}) {
+  const imported = importedEntries(noteText(existingNotes || ''));
+  return entries.filter((entry) => {
+    const identity = `${entry.path}@${entry.generatedAt || 'undated'}`;
+    const latest = imported.findLast(item => (source === undefined || item.source === source)
+      && (item.payload === identity || item.payload.startsWith(`${identity}#`)));
+    if (!latest) return true;
+    if (latest.marker === aiMemoryMarker(entry)) return false;
+    // A different canonical digest is a real change, even if its rendered
+    // body looks equal (for example a change to non-rendered metadata).
+    if (latest.payload.startsWith(`${identity}#v2:`)) return true;
+    // v0.22 split raw lines before nesting headings. In CRLF and mixed files
+    // that leaves some headings unnested. Compare each historical rendering
+    // after normalization, rather than normalizing before the old renderer.
+    const body = entry.body || entry.description || '';
+    const variants = [body, body.replace(/\r\n/g, '\n'), body.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n')];
+    const renders = [entryToNote(entry), ...variants.map(text => entryToNote(entry, text))];
+    const possibilities = renders.map(rendered => noteText(rendered).replace(aiMemoryMarker(entry), () => latest.marker).split('\n'));
+    const stored = latest.text.split('\n');
+    // Mixed newline transport can leave any subset of historical headings
+    // unnested. Compare each line with its permitted historical rendering.
+    return stored.length !== possibilities[0].length || stored.some((line, i) => !possibilities.some(lines => lines.length === stored.length && lines[i] === line));
   });
 }
 
 // Demote headings inside an imported page so it nests under its own `###`.
-function nestHeadings(body) {
+function nestHeadings(body, legacy = false) {
   let fenced = false;
-  return noteText(body).split('\n').map((line) => {
+  return (legacy ? body : noteText(body)).split('\n').map((line) => {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     if (fenced) return line;
     const h = /^(#{1,6})(\s.*)$/.exec(line);
@@ -216,14 +251,14 @@ function nestHeadings(body) {
   }).join('\n');
 }
 
-function entryToNote(entry) {
+function entryToNote(entry, legacyBody) {
   const prov = [entry.agent && `agent ${entry.agent}`, entry.sessionId && `session ${entry.sessionId}`, entry.generatedAt]
     .filter(Boolean).join(' · ');
   const lines = [`### ${entry.type}: ${entry.title}`, aiMemoryMarker(entry)];
   if (prov) lines.push(`_${prov}_`);
   if (entry.tags.length) lines.push(`Tags: ${entry.tags.join(', ')}`);
-  const text = entry.body || entry.description || '';
-  if (text) lines.push('', nestHeadings(text));
+  const text = legacyBody ?? (entry.body || entry.description || '');
+  if (text) lines.push('', nestHeadings(text, legacyBody !== undefined));
   return lines.join('\n');
 }
 
@@ -236,7 +271,7 @@ export function entriesToNote(entries, opts = {}) {
   if (!entries.length) return '';
   const label = opts.source ? ` from ${opts.source}` : '';
   const parts = [`## ai-memory import${label}`];
-  parts.push(...entries.map(entryToNote));
+  parts.push(...entries.map(entry => entryToNote(entry)));
   return parts.join('\n\n');
 }
 

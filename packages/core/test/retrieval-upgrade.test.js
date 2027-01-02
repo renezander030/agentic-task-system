@@ -31,3 +31,11 @@ test('conflicting projects and ambiguous projectless hits remain separate', () =
   const docs = [task, { ...task, projectId: 'another-project', fullProjectId: undefined }, { id: task.id }];
   assert.equal(fuse([{ name: 'one', docs }]).length, 3);
 });
+
+test('composite namespace survives a child fullProjectId field', () => {
+  const corpus = { id: 'tt:t1', projectId: 'tt:sample-project-alpha', fullProjectId: 'sample-project-alpha' };
+  const result = fuse([{ name: 'one', docs: [corpus] }, { name: 'two', docs: [{ id: corpus.id, projectId: 'tt:sample-p' }] }]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].projectId, corpus.projectId);
+  assert.deepEqual(result[0].sources, ['one', 'two']);
+});

@@ -24,6 +24,38 @@ const round4 = (n) => Math.round(n * 10000) / 10000;
 
 const taskIdentity = (task) => JSON.stringify([task.projectId ?? null, task.id]);
 
+// Adapter search results may omit a project, shorten its ID or vary its case.
+// Resolve only an unambiguous alias; an explicit conflicting project stays apart.
+function projectResolver(tasks) {
+  const reference = task => {
+    const project = task.projectId;
+    const full = task.fullProjectId;
+    return project == null || project === '' || (full && String(full).toLowerCase().startsWith(String(project).toLowerCase())) ? (full ?? project) : project;
+  };
+  const projects = new Map();
+  const compatible = (a, b) => {
+    a = String(a).toLowerCase(); b = String(b).toLowerCase();
+    return a === b || (Math.min(a.length, b.length) >= 8 && (a.startsWith(b) || b.startsWith(a)));
+  };
+  for (const task of tasks) {
+    const project = reference(task);
+    if (project == null || project === '') continue;
+    const choices = projects.get(task.id) || [];
+    if (!choices.includes(project)) choices.push(project);
+    projects.set(task.id, choices);
+  }
+  // Keep the longest representation of a prefix alias. Preserve the first
+  // spelling for equivalent full IDs, as supplied by the reference corpus.
+  for (const [id, choices] of projects) projects.set(id, choices.filter((p, i) =>
+    !choices.some((q, j) => compatible(p, q) && (q.length > p.length || (q.length === p.length && j < i)))));
+  return (task) => {
+    const project = reference(task);
+    const candidates = (projects.get(task.id) || []).filter(p => project == null || project === '' || compatible(project, p));
+    return candidates.length === 1 ? { ...task, projectId: candidates[0] } : task;
+  };
+}
+
+
 /**
  * Reciprocal Rank Fusion over N ranked lists of doc IDs.
  *
@@ -65,9 +97,11 @@ export function rrf(rankedLists, k = RRF_K) {
  * @returns {Array<object & {rrf:number, sources:string[], explain?:Array}>}
  */
 export function fuse(branches, { k = RRF_K, limit = Infinity, explain = false } = {}) {
+  const resolveProject = projectResolver(branches.flatMap(branch => branch.docs));
   const fused = new Map(); // project/task identity -> { score, doc, sources, contributions }
   for (const branch of branches) {
-    branch.docs.forEach((doc, i) => {
+    branch.docs.forEach((raw, i) => {
+      const doc = resolveProject(raw);
       if (!doc.id) return;
       const id = taskIdentity(doc);
       const rank = i + 1;
@@ -173,7 +207,7 @@ export async function loadCorpus(adapter, { cache = true, staleOk = false, reval
  * When the adapter implements the optional `bulkFetchDelta({ cursor, since })`
  * hook and a cached corpus exists (fresh or stale), only changes are fetched
  * and applied as whole-task replacements over the prior corpus — items are
- * replaced by project/id and removed by raw id, never field-merged, which is how stale-cache
+ * replaced by id (retaining explicit project collisions) and removed by raw id, never field-merged, which is how stale-cache
  * corruption starts. Otherwise a full fetch runs; a partial full fetch
  * (sourcesFailed non-empty) is reported and NOT cached.
  *
@@ -202,11 +236,17 @@ async function syncCorpusCacheUnleased(adapter, { full = false } = {}) {
       const delta = await adapter.bulkFetchDelta({ cursor: prior.cursor, since: prior.timestamp });
       if (delta && Array.isArray(delta.tasks)) {
         const removed = new Set(delta.removedIds || []);
+        const resolveProject = projectResolver(prior.tasks);
+        const updates = delta.tasks.map(resolveProject);
+        const changedIds = new Set(updates.map(t => t.id));
+        const matchingIds = new Set(updates.filter(t => prior.tasks.some(p => taskIdentity(p) === taskIdentity(t))).map(t => t.id));
         const byId = new Map();
         for (const t of prior.tasks) {
-          if (!removed.has(t.id)) byId.set(taskIdentity(t), t);
+          // A new project for an existing ID is a move. When the delta names
+          // an existing project, the other explicitly known tasks stay intact.
+          if (!removed.has(t.id) && (!changedIds.has(t.id) || matchingIds.has(t.id))) byId.set(taskIdentity(t), t);
         }
-        for (const t of delta.tasks) byId.set(taskIdentity(t), t);
+        for (const t of updates) byId.set(taskIdentity(t), t);
         const corpus = [...byId.values()];
         corpusCache.write(corpus, { cursor: delta.cursor ?? prior.cursor ?? null });
         return {
@@ -548,14 +588,20 @@ export async function find(query, cfg = {}) {
   // Completed-task history: appended per query AFTER the corpus load, so the
   // shared corpus cache never absorbs completed items. Retrospective queries
   // ("what was actually done") need them; everyday queries stay lean.
+  const resolveProject = projectResolver(corpus);
   const completedWarnings = [];
   if (includeCompleted) {
     if (adapter && typeof adapter.listCompletedTasks === 'function') {
       try {
         const done = (await adapter.listCompletedTasks({})) || [];
         const seen = new Set(corpus.map(taskIdentity));
-        const extra = done
-          .filter((t) => t && t.id && !seen.has(taskIdentity(t)))
+        const extra = done.filter(t => t && t.id).map(resolveProject)
+          .filter((t) => {
+            const key = taskIdentity(t);
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
           .map((t) => ({ ...t, status: t.status || 'completed' }));
         corpus = corpus.concat(extra);
         // A multi-source adapter records children whose history it could not
@@ -605,9 +651,10 @@ export async function find(query, cfg = {}) {
     };
   }
   const scopedProjectIds = new Set(corpus.map((task) => task.projectId));
-  const inScope = (docs) => (scopeFilter
-    ? docs.filter((task) => scopedProjectIds.has(task.projectId) || scopeFilter(task))
-    : docs);
+  const inScope = (docs) => {
+    const resolved = docs.map(resolveProject);
+    return scopeFilter ? resolved.filter(task => scopedProjectIds.has(task.projectId) || scopeFilter(task)) : resolved;
+  };
 
   // Assemble branches. Branches are pure CPU over the shared corpus (plus the
   // optional hybrid call), so we can always run them all in parallel.
@@ -628,6 +675,7 @@ export async function find(query, cfg = {}) {
               title: t.title,
               content: t.content,
               projectId: t.projectId,
+              fullProjectId: t.fullProjectId,
               projectName: t.project ?? t.projectName,
               ...(t.status !== undefined ? { status: t.status } : {}),
             })))
@@ -678,7 +726,7 @@ export async function find(query, cfg = {}) {
       return {
         name: b.name,
         ok: r.ok,
-        value: r.value || [],
+        value: inScope(r.value || []),
         error: r.error,
         elapsedMs: Date.now() - start,
       };

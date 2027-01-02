@@ -1289,9 +1289,10 @@ async function handleMemory() {
       const current = await readTask(adapter, t, project, taskId, { live: true });
       const task = current?.task || current;
       if (!task) throw new Error(`Cannot read ${project}/${taskId}.`);
-      const fresh = newAiMemoryEntries(entries, task.content || '');
+      const source = path.basename(path.resolve(dir));
+      const fresh = newAiMemoryEntries(entries, task.content || '', { source });
       const summary = { bundle: path.resolve(dir), found: entries.length, imported: fresh.length, alreadyPresent: entries.length - fresh.length };
-      const block = entriesToNote(fresh, { source: path.basename(path.resolve(dir)) });
+      const block = entriesToNote(fresh, { source });
       if (!block) return { ...summary, changed: false };
       args.subcommand = 'update';
       args.positional = [project, taskId];

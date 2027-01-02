@@ -33,3 +33,17 @@ test('source labels separate undated bundles with the same page path', () => {
   assert.equal(newAiMemoryEntries([a], notes, { source: 'one' }).length, 0);
   assert.equal(newAiMemoryEntries([b], notes, { source: 'two' }).length, 0);
 });
+
+
+test('legacy mixed heading nesting stays known after newline transport changes', () => {
+  const entry = { ...page, body: 'intro\n\n# Raw\n\n## Nested\nend' };
+  const old = '## ai-memory import\n\n### Decision: Page\n<!-- ai-memory:p.md@undated -->\n\nintro\n\n# Raw\n\n##### Nested\nend';
+  assert.equal(newAiMemoryEntries([entry], old).length, 0);
+  assert.equal(newAiMemoryEntries([{ ...entry, body: 'intro' }], old).length, 1);
+});
+test('each rendered entry preserves its complete body', () => {
+  const second = { ...page, path: 'q.md', body: 'second body' };
+  const notes = entriesToNote([page, second]);
+  assert.ok(notes.includes(page.body));
+  assert.ok(notes.includes(second.body));
+});

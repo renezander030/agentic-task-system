@@ -37,7 +37,7 @@ export function memoryTransportRows(api) {
             if (whitespace === 'trimmed-note') notes = notes.trimEnd();
             const entry = { ...base, body: endings[page](current) };
             const additions = api.newAiMemoryEntries([entry], notes);
-            const expected = change === 'unchanged' ? 0 : 1;
+            const expected = change === 'unchanged' && !(marker !== 'canonical' && context === 'human-section') ? 0 : 1;
             // A successful append becomes the latest version and must be idempotent.
             const after = notes + (additions.length ? '\n\n' + api.entriesToNote(additions) : '');
             const repeat = api.newAiMemoryEntries([entry], after).length;
