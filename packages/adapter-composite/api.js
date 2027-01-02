@@ -91,6 +91,7 @@ export function backendKeyFor(spec) {
 /** Dynamically import each configured child adapter. Failures are skipped, not fatal. */
 export async function loadChildren(cfg = loadConfig()) {
   const children = [];
+  Object.defineProperty(children, 'loadWarnings', { value: [] });
   const seen = new Set();
   for (const spec of cfg.specs) {
     let key = spec.key;
@@ -101,9 +102,11 @@ export async function loadChildren(cfg = loadConfig()) {
       const adapter = mod.default || mod.adapter || mod;
       if (adapter && typeof adapter.listProjects === 'function') {
         children.push({ key, package: spec.package, trust: spec.trust || 'private', adapter });
+      } else {
+        children.loadWarnings.push({ source: key, error: 'configured adapter does not provide listProjects()' });
       }
-    } catch {
-      // child not installed / failed to import — skip it
+    } catch (error) {
+      children.loadWarnings.push({ source: key, error: `configured adapter could not load: ${error.message}` });
     }
   }
   return children;

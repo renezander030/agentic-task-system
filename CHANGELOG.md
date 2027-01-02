@@ -3,6 +3,8 @@
 
 ## 0.23.0
 
+- Composite retrieval names configured adapters that could not load and marks the result degraded while keeping available results.
+
 - Portable claims keep increasing their generation after release, so stale clients cannot renew or release a later claim.
 
 - Public composite writes apply global and sticky screening rules independently on every attempt.

@@ -5,7 +5,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createComposite } from '../index.js';
+import { createComposite, buildAdapter } from '../index.js';
+import { loadChildren } from '../api.js';
+import { find } from '@reneza/ats-core';
 
 function fakeChild({ projectId, projectName, tasks, url, authed = true }) {
   return {
@@ -232,4 +234,18 @@ test('public write screening stays effective across repeated global and sticky m
     assert.equal(writes, 0);
     assert.equal(regex.lastIndex, 0);
   }
+});
+
+
+test('configured child import failures remain visible in composite retrieval', async () => {
+  const children = await loadChildren({ specs: [{ key: 'missing', package: './no-such-child.js', trust: 'private' }] });
+  children.push({ key: 'ok', adapter: fakeChild({ projectId: 'p', projectName: 'Writing', tasks: [{ id: 't', projectId: 'p', title: 'Write the guide', content: '' }], url: 'https://example.test' }) });
+  const adapter = buildAdapter(async () => children, () => ({ redact: [] }));
+  const result = await find('Write', { adapter, cache: false });
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.degraded, true);
+  assert.ok(result.warnings.some((warning) => JSON.stringify(warning).includes('missing')));
+  assert.ok(adapter.__fetchWarnings.some((warning) => warning.source === 'missing'));
+  const again = await find('Write', { adapter, cache: false });
+  assert.equal(again.degraded, true);
 });

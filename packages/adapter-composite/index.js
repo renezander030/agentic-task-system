@@ -116,7 +116,7 @@ export function buildAdapter(getChildren, getPolicy = () => loadConfig()) {
     async bulkFetch() {
       const children = await getChildren();
       adapter.__children = children; // cache for synchronous urlFor()
-      adapter.__fetchWarnings = [];
+      adapter.__fetchWarnings = [...(children.loadWarnings || [])];
       const corpora = await Promise.all(
         children.map(async (c) => {
           try {
@@ -147,7 +147,7 @@ export function buildAdapter(getChildren, getPolicy = () => loadConfig()) {
 
     async searchByQuery(query) {
       const children = await getChildren();
-      adapter.__searchWarnings = [];
+      adapter.__searchWarnings = [...(children.loadWarnings || [])];
       const hits = await Promise.all(
         children
           .filter((c) => typeof c.adapter.searchByQuery === 'function')

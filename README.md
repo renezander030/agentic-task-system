@@ -414,3 +414,5 @@ If ATS is useful, consider a ⭐ — it helps others find it.
 Composite redaction rules check each public write independently. Global (`g`) and sticky (`y`) regular expressions keep screening repeated create and update requests.
 
 Portable claim generations keep increasing after `ats tasks update PROJECT TASK --release --agent NAME` and a later claim. Metadata retains the last `claimGeneration` after release; callers passing `--generation` can reject an older client even when it uses the same agent name.
+
+When a configured composite child is missing or fails during import, `ats find` keeps results from healthy children and includes that child in its warnings with `degraded: true`. Repeated queries retain the warning until the process reloads its children.
