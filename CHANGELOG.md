@@ -1,6 +1,10 @@
 
 # Changelog
 
+## 0.23.0
+
+- Public composite writes apply global and sticky screening rules independently on every attempt.
+
 ## 0.22.0 - Obsidian symlink checks and a size limit for compact context
 
 - **Install steps that include the MCP server.** The README install commands now name every package they need: `@reneza/ats-mcp` for the `ats-mcp` server, `@reneza/ats-cli` for the `ats` command, and the adapter for your task app.

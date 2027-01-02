@@ -408,3 +408,7 @@ so it stops re-reading the whole tree each session.
 MIT. See [LICENSE](LICENSE).
 
 If ATS is useful, consider a ⭐ — it helps others find it.
+
+### Composite write screening
+
+Composite redaction rules check each public write independently. Global (`g`) and sticky (`y`) regular expressions keep screening repeated create and update requests.

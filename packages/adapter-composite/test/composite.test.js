@@ -215,3 +215,21 @@ test('a child whose native search fails is recorded instead of silently dropped'
   assert.equal(hits.length, 1);
   assert.deepEqual(c.__searchWarnings, [{ source: 'bad', error: 'search endpoint 500' }]);
 });
+
+
+test('public write screening stays effective across repeated global and sticky matches', async () => {
+  for (const flags of ['g', 'y', 'gi']) {
+    let writes = 0;
+    const regex = new RegExp('restricted', flags);
+    const child = fakeChild({ projectId: 'p', projectName: 'Public', tasks: [], url: 'https://example.test' });
+    child.createTask = async () => { writes++; return { id: 'new', projectId: 'p' }; };
+    child.updateTask = async () => { writes++; return { id: 't', projectId: 'p' }; };
+    const adapter = createComposite([{ key: 'public', trust: 'public', adapter: child }], { redact: [{ label: 'restricted text', regex }] });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await assert.rejects(adapter.createTask({ projectId: 'public:p', title: 'restricted material' }), /blocked/);
+      await assert.rejects(adapter.updateTask('public:p', 't', { content: 'restricted material' }), /blocked/);
+    }
+    assert.equal(writes, 0);
+    assert.equal(regex.lastIndex, 0);
+  }
+});

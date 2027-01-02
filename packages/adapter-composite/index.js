@@ -40,7 +40,7 @@ function screenOutboundWrite(redact, child, input) {
     .join('\n');
   if (!text) return;
   for (const rule of redact) {
-    if (rule.regex.test(text)) {
+    if (new RegExp(rule.regex).test(text)) {
       throw new Error(`composite: write to public backend "${child.key}" blocked — content matches redaction pattern "${rule.label}"`);
     }
   }
