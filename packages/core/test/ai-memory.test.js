@@ -209,13 +209,16 @@ test('imports compare the latest version of each undated page, including reversi
   const b = { ...a, body: 'Use a database.' };
   const other = { ...a, path: 'notes/other.md', body: 'Another page.' };
   for (const legacy of [false, true]) {
-    let notes = entriesToNote([a]);
-    if (legacy) notes = notes.replace(aiMemoryMarker(a), () => '<!-- ai-memory:notes/decision.md@undated -->');
-    notes += '\n\n' + entriesToNote([b, other]);
-    assert.deepEqual(newAiMemoryEntries([b], notes), []);
-    assert.deepEqual(newAiMemoryEntries([a], notes), [a]);
-    notes += '\n\n' + entriesToNote([a]);
-    assert.deepEqual(newAiMemoryEntries([a, other], notes), []);
-    assert.deepEqual(newAiMemoryEntries([b], notes), [b]);
+    for (const newline of ['\n', '\r\n']) {
+      let notes = entriesToNote([a]);
+      if (legacy) notes = notes.replace(aiMemoryMarker(a), () => '<!-- ai-memory:notes/decision.md@undated -->');
+      notes += '\n\n' + entriesToNote([b, other]);
+      notes = notes.replaceAll('\n', newline);
+      assert.deepEqual(newAiMemoryEntries([b], notes), []);
+      assert.deepEqual(newAiMemoryEntries([a], notes), [a]);
+      notes += '\n\n' + entriesToNote([a]);
+      assert.deepEqual(newAiMemoryEntries([a, other], notes), []);
+      assert.deepEqual(newAiMemoryEntries([b], notes), [b]);
+    }
   }
 });

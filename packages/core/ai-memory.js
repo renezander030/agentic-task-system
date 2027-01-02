@@ -172,7 +172,7 @@ export function aiMemoryMarker(entry) {
 /** Compare each page with its latest appended version, preserving import history. */
 export function newAiMemoryEntries(entries, existingNotes = '') {
   const notes = String(existingNotes || '');
-  const markers = [...notes.matchAll(/^<!-- ai-memory:(.*) -->$/gm)];
+  const markers = [...notes.matchAll(/<!-- ai-memory:([^\r\n]*?) -->/g)];
   return entries.filter((entry) => {
     const latest = markers.findLast((marker) => {
       const payload = marker[1];
