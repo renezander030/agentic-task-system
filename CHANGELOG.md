@@ -3,6 +3,8 @@
 
 ## 0.23.0
 
+- Count each named retrieval source once per task, so repeated hits cannot inflate scores or satisfy a multi-source agreement gate.
+
 - Preserve cosine ranking for very small and large finite embeddings without admitting zero or invalid vectors.
 
 - Task commands and core retrieval reject invalid result limits before reading storage or calling embeddings.

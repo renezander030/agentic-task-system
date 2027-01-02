@@ -36,7 +36,10 @@ const round4 = (n) => Math.round(n * 10000) / 10000;
 export function rrf(rankedLists, k = RRF_K) {
   const scores = new Map();
   for (const list of rankedLists) {
+    const seen = new Set();
     list.forEach((id, i) => {
+      if (seen.has(id)) return;
+      seen.add(id);
       scores.set(id, (scores.get(id) ?? 0) + 1 / (k + i + 1));
     });
   }
@@ -70,6 +73,7 @@ export function fuse(branches, { k = RRF_K, limit = Infinity, explain = false } 
       const note = { source: branch.name, rank, contribution: round4(contribution) };
       const cur = fused.get(id);
       if (cur) {
+        if (cur.sources.includes(branch.name)) return;
         cur.score += contribution;
         cur.sources.push(branch.name);
         cur.contributions.push(note);
