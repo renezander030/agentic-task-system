@@ -110,3 +110,12 @@ test('delta refresh replaces only the matching project when IDs are reused', asy
   await syncCorpusCache({ bulkFetchDelta: async () => ({ tasks: [], removedIds: ['1'] }) });
   assert.deepEqual(corpusCache.readAny().tasks, []);
 });
+
+
+test('delta project moves replace the old identity and preserve both explicit delta projects', async () => {
+  for (const delta of [[T('1', { projectId: 'B' })], [T('1', { projectId: 'A' }), T('1', { projectId: 'B' })]]) {
+    corpusCache.write([T('1', { projectId: 'A' })]);
+    await syncCorpusCache({ bulkFetchDelta: async () => ({ tasks: delta }) });
+    assert.deepEqual(corpusCache.readAny().tasks, delta);
+  }
+});
