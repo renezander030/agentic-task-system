@@ -19,7 +19,9 @@
     "prepublishOnly": "node ../../scripts/check-no-pii.mjs --self"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@hono/node-server": "2.1.13",
+    "hono": "^4.13.28",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@reneza/ats-core": "^0.23.0",
     "zod": "^4.6.7"
   },

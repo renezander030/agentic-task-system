@@ -343,6 +343,7 @@ export async function search(keyword, options = {}, deps = {}) {
           id: shortId(task.id),
           fullId: task.id,
           projectId: shortId(task.projectId),
+          fullProjectId: task.projectId,
           projectName: project.name,
           title: task.title,
           content: task.content || '',

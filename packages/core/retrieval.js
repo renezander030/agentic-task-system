@@ -25,7 +25,7 @@ const round4 = (n) => Math.round(n * 10000) / 10000;
 const taskIdentity = (task) => JSON.stringify([task.projectId ?? null, task.id]);
 
 // Adapter search results may omit a project, shorten its ID or vary its case.
-// Resolve only an unambiguous alias; an explicit conflicting project stays apart.
+// Adapters supply full IDs. Only case-equivalent or uniquely projectless hits agree.
 function projectResolver(tasks) {
   const reference = task => {
     const project = task.projectId;
@@ -35,7 +35,7 @@ function projectResolver(tasks) {
   const projects = new Map();
   const compatible = (a, b) => {
     a = String(a).toLowerCase(); b = String(b).toLowerCase();
-    return a === b || (Math.min(a.length, b.length) >= 8 && (a.startsWith(b) || b.startsWith(a)));
+    return a === b;
   };
   for (const task of tasks) {
     const project = reference(task);
@@ -44,12 +44,12 @@ function projectResolver(tasks) {
     if (!choices.includes(project)) choices.push(project);
     projects.set(task.id, choices);
   }
-  // Keep the longest representation of a prefix alias. Preserve the first
-  // spelling for equivalent full IDs, as supplied by the reference corpus.
+  // Preserve the first spelling of case-equivalent project IDs.
   for (const [id, choices] of projects) projects.set(id, choices.filter((p, i) =>
-    !choices.some((q, j) => compatible(p, q) && (q.length > p.length || (q.length === p.length && j < i)))));
+    !choices.slice(0, i).some(q => compatible(p, q))));
   return (task) => {
     const project = reference(task);
+    if ((projects.get(task.id) || []).includes(project)) return { ...task, projectId: project };
     const candidates = (projects.get(task.id) || []).filter(p => project == null || project === '' || compatible(project, p));
     return candidates.length === 1 ? { ...task, projectId: candidates[0] } : task;
   };

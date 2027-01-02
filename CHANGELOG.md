@@ -3,6 +3,10 @@
 
 ## 0.23.0
 
+- Packed server dependencies retain Node 20 compatibility: pin the tested SDK and Node server, and constrain Hono to its compatible major.
+- Retrieval compares full project IDs apart from case, keeps prefix-named projects separate, and requires adapters to supply full IDs alongside shortened display IDs. Projectless hits agree only for a unique task. Project filtering now also excludes out-of-scope hits from caller-supplied retrievers.
+- Memory imports recognize title-adjacent markers regardless of fences and reuse identical path/date content across bundle folder renames. Renaming an import heading can cause one extra import.
+
 - Keep equal task IDs from different projects separate during retrieval, completed-history inclusion and reranking.
 
 - Count each named retrieval source once per task, so repeated hits cannot inflate scores or satisfy a multi-source agreement gate.

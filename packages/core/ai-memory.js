@@ -177,34 +177,27 @@ export function aiMemoryMarker(entry) {
 }
 
 // Read only structural markers: the line immediately below an entry title,
-// outside code fences. Body examples and quoted markers cannot own an entry.
+// without interpreting fences. Body markers without a title cannot own an entry.
 function importedEntries(notes) {
   const entries = [];
   const lines = notes.split('\n');
   let source;
-  let fence;
   let offset = 0;
   let previous;
   let previousOffset = 0;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
-    const delimiter = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (delimiter) {
-      if (!fence) fence = delimiter;
-      else if (delimiter[0] === fence[0] && delimiter.length >= fence.length) fence = undefined;
-    } else if (!fence) {
-      const section = /^## ai-memory import(?: from (.*))?$/.exec(line);
-      let next = index + 1;
-      while (lines[next] === '') next++;
-      if (section && /^### /.test(lines[next] || '') && /^<!-- ai-memory:.* -->$/.test(lines[next + 1] || '')) {
-        if (entries.length) entries[entries.length - 1].end = offset;
-        source = section[1];
-      }
-      const marker = /^<!-- ai-memory:(.*) -->$/.exec(line);
-      if (marker && /^### /.test(previous || '')) {
-        if (entries.length && entries[entries.length - 1].end == null) entries[entries.length - 1].end = previousOffset;
-        entries.push({ marker: marker[0], payload: marker[1], source, start: previousOffset });
-      }
+    const section = /^## ai-memory import(?: from (.*))?$/.exec(line);
+    let next = index + 1;
+    while (lines[next] === '') next++;
+    if (section && /^### /.test(lines[next] || '') && /^<!-- ai-memory:.* -->$/.test(lines[next + 1] || '')) {
+      if (entries.length) entries[entries.length - 1].end = offset;
+      source = section[1];
+    }
+    const marker = /^<!-- ai-memory:(.*) -->$/.exec(line);
+    if (marker && /^### /.test(previous || '')) {
+      if (entries.length && entries[entries.length - 1].end == null) entries[entries.length - 1].end = previousOffset;
+      entries.push({ marker: marker[0], payload: marker[1], source, start: previousOffset });
     }
     previous = line;
     previousOffset = offset;
@@ -222,25 +215,29 @@ export function newAiMemoryEntries(entries, existingNotes = '', { source } = {})
   const imported = importedEntries(noteText(existingNotes || ''));
   return entries.filter((entry) => {
     const identity = `${entry.path}@${entry.generatedAt || 'undated'}`;
-    const latest = imported.findLast(item => (source === undefined || item.source === source)
-      && (item.payload === identity || item.payload.startsWith(`${identity}#`)));
-    if (!latest) return true;
-    if (latest.marker === aiMemoryMarker(entry)) return false;
-    // A different canonical digest is a real change, even if its rendered
-    // body looks equal (for example a change to non-rendered metadata).
-    if (latest.payload.startsWith(`${identity}#v2:`)) return true;
-    // v0.22 split raw lines before nesting headings. In CRLF and mixed files
-    // that leaves some headings unnested. Compare each historical rendering
-    // after normalization, rather than normalizing before the old renderer.
-    const body = entry.body || entry.description || '';
-    const variants = [body, body.replace(/\r\n/g, '\n'), body.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n')];
-    const renders = [entryToNote(entry), ...variants.map(text => entryToNote(entry, text))];
-    const possibilities = renders.map(rendered => noteText(rendered).replace(aiMemoryMarker(entry), () => latest.marker).split('\n'));
-    const stored = latest.text.split('\n');
-    // Mixed newline transport can leave any subset of historical headings
-    // unnested. Compare each line with its permitted historical rendering.
-    return stored.length !== possibilities[0].length || stored.some((line, i) => !possibilities.some(lines => lines.length === stored.length && lines[i] === line));
+    const same = imported.filter(item => item.payload === identity || item.payload.startsWith(`${identity}#`));
+    const own = same.findLast(item => source === undefined || item.source === source);
+    if (!own) return !same.some(item => isStored(entry, identity, item));
+    return !isStored(entry, identity, own);
   });
+}
+
+function isStored(entry, identity, latest) {
+  if (latest.marker === aiMemoryMarker(entry)) return true;
+  // A different canonical digest is a real change, even if its rendered
+  // body looks equal (for example a change to non-rendered metadata).
+  if (latest.payload.startsWith(`${identity}#v2:`)) return false;
+  // v0.22 split raw lines before nesting headings. In CRLF and mixed files
+  // that leaves some headings unnested. Compare each historical rendering
+  // after normalization, rather than normalizing before the old renderer.
+  const body = entry.body || entry.description || '';
+  const variants = [body, body.replace(/\r\n/g, '\n'), body.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n')];
+  const renders = [entryToNote(entry), ...variants.map(text => entryToNote(entry, text))];
+  const possibilities = renders.map(rendered => noteText(rendered).replace(aiMemoryMarker(entry), () => latest.marker).split('\n'));
+  const stored = latest.text.split('\n');
+  // Mixed newline transport can leave any subset of historical headings
+  // unnested. Compare each line with its permitted historical rendering.
+  return stored.length === possibilities[0].length && stored.every((line, i) => possibilities.some(lines => lines.length === stored.length && lines[i] === line));
 }
 
 // Demote headings inside an imported page so it nests under its own `###`.
