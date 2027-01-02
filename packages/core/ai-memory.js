@@ -20,6 +20,7 @@
  */
 
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 export const OKF_VERSION = '0.2';
@@ -161,26 +162,104 @@ export function readAiMemoryBundle(dir, opts = {}) {
   return entries;
 }
 
-/** The marker an imported entry leaves in the task notes, for idempotent re-imports. */
-export function aiMemoryMarker(entry) {
-  return `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'} -->`;
+// Task backends may convert newlines or trim horizontal whitespace at line ends
+// and the end of a note. Keep indentation and internal whitespace as content.
+function noteText(text) {
+  return String(text).replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').trimEnd();
 }
 
-/** Entries whose marker is not yet in `existingNotes`. */
-export function newAiMemoryEntries(entries, existingNotes = '') {
-  const notes = String(existingNotes || '');
-  return entries.filter((entry) => !notes.includes(aiMemoryMarker(entry)));
+/** The marker an imported entry leaves in the task notes, for idempotent re-imports. */
+export function aiMemoryMarker(entry) {
+  const content = [entry.type, entry.title, entry.body, entry.description, entry.tags, entry.generatedBy, entry.sessionId, entry.agent, entry.staleAfter];
+  const canonical = content.map(value => typeof value === 'string' ? noteText(value) : value);
+  const digest = createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 16);
+  return `${MARKER_PREFIX}${entry.path}@${entry.generatedAt || 'undated'}#v2:${digest} -->`;
+}
+
+// Read only structural markers: the line immediately below an entry title,
+// without interpreting fences. Body markers without a title cannot own an entry.
+function importedEntries(notes) {
+  const entries = [];
+  const lines = notes.split('\n');
+  let source;
+  let offset = 0;
+  let previous;
+  let previousOffset = 0;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const section = /^## ai-memory import(?: from (.*))?$/.exec(line);
+    let next = index + 1;
+    while (lines[next] === '') next++;
+    if (section && /^### /.test(lines[next] || '') && /^<!-- ai-memory:.* -->$/.test(lines[next + 1] || '')) {
+      if (entries.length) entries[entries.length - 1].end = offset;
+      source = section[1];
+    }
+    const marker = /^<!-- ai-memory:(.*) -->$/.exec(line);
+    if (marker && /^### /.test(previous || '')) {
+      if (entries.length && entries[entries.length - 1].end == null) entries[entries.length - 1].end = previousOffset;
+      entries.push({ marker: marker[0], payload: marker[1], source, start: previousOffset });
+    }
+    previous = line;
+    previousOffset = offset;
+    offset += line.length + 1;
+  }
+  return entries.map(entry => ({ ...entry, text: notes.slice(entry.start, entry.end).trimEnd() }));
+}
+
+/**
+ * Compare the latest entry for source/path/date. A canonical digest proves
+ * known content; digestless v0.22 entries require complete rendered equality.
+ * Personal edits to legacy text append once because their origin is unknown.
+ */
+export function newAiMemoryEntries(entries, existingNotes = '', { source } = {}) {
+  const imported = importedEntries(noteText(existingNotes || ''));
+  return entries.filter((entry) => {
+    const identity = `${entry.path}@${entry.generatedAt || 'undated'}`;
+    const same = imported.filter(item => item.payload === identity || item.payload.startsWith(`${identity}#`));
+    const own = same.findLast(item => source === undefined || item.source === source);
+    if (!own) return !same.some(item => isStored(entry, identity, item));
+    return !isStored(entry, identity, own);
+  });
+}
+
+function isStored(entry, identity, latest) {
+  if (latest.marker === aiMemoryMarker(entry)) return true;
+  // A different canonical digest is a real change, even if its rendered
+  // body looks equal (for example a change to non-rendered metadata).
+  if (latest.payload.startsWith(`${identity}#v2:`)) return false;
+  // v0.22 split raw lines before nesting headings. In CRLF and mixed files
+  // that leaves some headings unnested. Compare each historical rendering
+  // after normalization, rather than normalizing before the old renderer.
+  const body = entry.body || entry.description || '';
+  const variants = [body, body.replace(/\r\n/g, '\n'), body.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n')];
+  const renders = [entryToNote(entry), ...variants.map(text => entryToNote(entry, text))];
+  const possibilities = renders.map(rendered => noteText(rendered).replace(aiMemoryMarker(entry), () => latest.marker).split('\n'));
+  const stored = latest.text.split('\n');
+  // Mixed newline transport can leave any subset of historical headings
+  // unnested. Compare each line with its permitted historical rendering.
+  return stored.length === possibilities[0].length && stored.every((line, i) => possibilities.some(lines => lines.length === stored.length && lines[i] === line));
 }
 
 // Demote headings inside an imported page so it nests under its own `###`.
-function nestHeadings(body) {
+function nestHeadings(body, legacy = false) {
   let fenced = false;
-  return body.split('\n').map((line) => {
+  return (legacy ? body : noteText(body)).split('\n').map((line) => {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     if (fenced) return line;
     const h = /^(#{1,6})(\s.*)$/.exec(line);
     return h ? `${'#'.repeat(Math.min(6, h[1].length + 3))}${h[2]}` : line;
   }).join('\n');
+}
+
+function entryToNote(entry, legacyBody) {
+  const prov = [entry.agent && `agent ${entry.agent}`, entry.sessionId && `session ${entry.sessionId}`, entry.generatedAt]
+    .filter(Boolean).join(' · ');
+  const lines = [`### ${entry.type}: ${entry.title}`, aiMemoryMarker(entry)];
+  if (prov) lines.push(`_${prov}_`);
+  if (entry.tags.length) lines.push(`Tags: ${entry.tags.join(', ')}`);
+  const text = legacyBody ?? (entry.body || entry.description || '');
+  if (text) lines.push('', nestHeadings(text, legacyBody !== undefined));
+  return lines.join('\n');
 }
 
 /**
@@ -192,16 +271,7 @@ export function entriesToNote(entries, opts = {}) {
   if (!entries.length) return '';
   const label = opts.source ? ` from ${opts.source}` : '';
   const parts = [`## ai-memory import${label}`];
-  for (const entry of entries) {
-    const prov = [entry.agent && `agent ${entry.agent}`, entry.sessionId && `session ${entry.sessionId}`, entry.generatedAt]
-      .filter(Boolean).join(' · ');
-    const lines = [`### ${entry.type}: ${entry.title}`, aiMemoryMarker(entry)];
-    if (prov) lines.push(`_${prov}_`);
-    if (entry.tags.length) lines.push(`Tags: ${entry.tags.join(', ')}`);
-    const text = entry.body || entry.description || '';
-    if (text) lines.push('', nestHeadings(text));
-    parts.push(lines.join('\n'));
-  }
+  parts.push(...entries.map(entry => entryToNote(entry)));
   return parts.join('\n\n');
 }
 

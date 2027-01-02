@@ -1,6 +1,33 @@
 
 # Changelog
 
+## 0.23.0
+
+- Packed server dependencies retain Node 20 compatibility: pin the tested SDK and Node server, and constrain Hono to its compatible major.
+- Retrieval compares full project IDs apart from case, keeps prefix-named projects separate, and requires adapters to supply full IDs alongside shortened display IDs. Projectless hits agree only for a unique task. Project filtering now also excludes out-of-scope hits from caller-supplied retrievers.
+- Memory imports recognize title-adjacent markers regardless of fences and reuse identical path/date content across bundle folder renames. Renaming an import heading can cause one extra import.
+
+- Keep equal task IDs from different projects separate during retrieval, completed-history inclusion and reranking.
+
+- Count each named retrieval source once per task, so repeated hits cannot inflate scores or satisfy a multi-source agreement gate.
+
+- Preserve cosine ranking for very small and large finite embeddings without admitting zero or invalid vectors.
+
+- Task commands and core retrieval reject invalid result limits before reading storage or calling embeddings. Caller change: core `find` and `similar` now refuse `Infinity` and numeric strings such as `"3"`; pass a positive safe integer.
+
+- Refresh transitive runtime and development dependencies to address the cross-spawn, Hono, Node server and glob-matching advisories. Pin `@hono/node-server` to 2.1.3 within its prior range to retain Node 20 installation support.
+
+- Memory imports distinguish changed page content at the same path and timestamp, including shortened older pages. Only the marker immediately below an entry title counts. The latest entry for a source label, path and generated date is compared, keeping bundles with shared paths apart; the CLI uses the bundle directory name as its source label. Direct callers can pass `{ source }` to both `newAiMemoryEntries` and `entriesToNote`; use distinct labels for distinct undated bundles. Reverting content within that identity appends the reversion. LF, CRLF, mixed endings and trailing line/note whitespace are transport differences, including v0.22.0's partly unnested CRLF headings. Current digests cover invisible metadata edits and remain known after personal edits. Digestless or raw-digest entries require complete stored-text equality: personal edits anywhere in or after a legacy entry, including checkboxes, rules, sections and text between entries, can cause one conservative extra import after upgrading. Subsequent imports add zero. Legacy invisible metadata is unrecoverable.
+- Delta refresh replaces a moved task by ID. Each changed ID is replaced by its complete delta group, so two projects survive when the delta supplies both. Raw `removedIds` continues to remove every matching ID. Similarity retains candidates from another project with the same ID. Retrieval reconciles missing, short and case-varied project references only when one corpus identity matches; real conflicts stay separate.
+
+- Ready work stays held by superseded or archived prerequisites even when they are completed or fetched outside the initial corpus, including retirement through incoming supersedes links. Invalid external prerequisite metadata is reported without stopping the ready list.
+
+- Composite retrieval names configured adapters that could not load and marks the result degraded while keeping available results.
+
+- Portable claims keep increasing their generation after release, so stale clients cannot renew or release a later claim. Claim and release updates preserve the task body byte for byte without adding blank lines.
+
+- Public composite writes apply global and sticky screening rules independently on every attempt.
+
 ## 0.22.0 - Obsidian symlink checks and a size limit for compact context
 
 - **Install steps that include the MCP server.** The README install commands now name every package they need: `@reneza/ats-mcp` for the `ats-mcp` server, `@reneza/ats-cli` for the `ats` command, and the adapter for your task app.

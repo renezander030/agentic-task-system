@@ -86,6 +86,8 @@ silently. Scope honestly: this guards the composite's **own write path**; a
 client that calls a child adapter directly bypasses it, and it is not
 general data-loss prevention.
 
+Configured children that cannot load remain visible in retrieval warnings; healthy children still contribute results and `find` reports `degraded: true`. Global and sticky redaction patterns are evaluated afresh for every public write.
+
 ## FAQ
 
 **I already have a Notion MCP server and a GitHub MCP server. Why this?**
@@ -118,3 +120,5 @@ Main repo: [agentic-task-system](https://github.com/renezander030/agentic-task-s
 ```sh
 node --test     # offline unit tests (fake child adapters)
 ```
+
+When a configured backend cannot load, retrieval stays degraded and does not cache the partial corpus. Each query fetches the healthy backends again until all configured backends are available.

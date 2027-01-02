@@ -22,6 +22,7 @@ import { loadCorpus } from './retrieval.js';
 import { contentHash } from './task-format.js';
 import {
   inspectCorpus,
+  evaluateLifecycle,
   isCompletedTask,
   lifecycleForKey,
   parseTaskMetadata,
@@ -201,8 +202,22 @@ export async function readyWork(adapter, { projectId, agent, includeClaimed = fa
     return task;
   }
 
-  function supersededInfo(key) {
-    const lifecycle = lifecycleForKey(key, state);
+  function supersededInfo(key, task) {
+    let lifecycle;
+    if (state.tasks.has(key)) {
+      lifecycle = lifecycleForKey(key, state);
+    } else {
+      let metadata;
+      try { metadata = parseTaskMetadata(task.content || ''); } catch (err) {
+        if (!state.errorsByKey.has(key)) {
+          const detail = { projectId: task.projectId, taskId: task.id, error: err.message };
+          state.errors.push(detail);
+          state.errorsByKey.set(key, detail);
+        }
+        metadata = {};
+      }
+      lifecycle = evaluateLifecycle(metadata, { now: at, supersededBy: state.supersededBy.get(key) || [] });
+    }
     const retired = lifecycle.status !== 'active' || lifecycle.reasons.includes('superseded-by-link');
     if (!retired) return null;
     const replacements = (state.supersededBy.get(key) || []).map((k) => {
@@ -220,12 +235,12 @@ export async function readyWork(adapter, { projectId, agent, includeClaimed = fa
       const task = inCorpus || await external(dep.key, dep.ref);
       const blocker = { ...refOfTask(inCorpus, dep.ref), title: task?.title || dep.title || dep.ref.taskId, via: dep.via };
       if (!task) { reasons.push({ code: 'missing-dependency', blocker }); continue; }
-      if (isCompletedTask(task)) continue;
-      const retired = inCorpus ? supersededInfo(dep.key) : null;
+      const retired = supersededInfo(dep.key, task);
       if (retired) {
         reasons.push({ code: 'superseded-dependency', blocker: { ...blocker, status: retired.status }, replacements: retired.replacements });
         continue;
       }
+      if (isCompletedTask(task)) continue;
       reasons.push({ code: 'blocked-by', blocker });
     }
     return reasons;
@@ -294,7 +309,7 @@ export async function readyWork(adapter, { projectId, agent, includeClaimed = fa
 
 async function writeClaim(adapter, projectId, taskId, read, nextClaim) {
   const metadata = parseTaskMetadata(read.content || '');
-  const next = { ...metadata };
+  const next = { ...metadata, claimGeneration: Math.max(metadata.claimGeneration || 0, metadata.claim?.generation || 0, nextClaim?.generation || 0) };
   if (nextClaim) next.claim = nextClaim; else delete next.claim;
   const content = writeTaskMetadata(read.content || '', next);
   // Precondition: the body is still the one the decision was made on.
@@ -342,7 +357,8 @@ export async function claimTask(adapter, { projectId, taskId }, { agent, leaseMs
   const at = asDate(now);
   const read = await adapter.getTask(projectId, taskId);
   if (isCompletedTask(read)) throw claimError('claim-completed', `${projectId}/${taskId} is completed; there is nothing to claim.`);
-  const current = parseTaskMetadata(read.content || '').claim;
+  const metadata = parseTaskMetadata(read.content || '');
+  const current = metadata.claim;
   const status = claimStatus(current, { now: at });
   if (status.live && current.agent !== who) {
     const until = current.expiresAt ? ` until ${current.expiresAt}` : '';
@@ -355,7 +371,7 @@ export async function claimTask(adapter, { projectId, taskId }, { agent, leaseMs
     agent: who,
     claimedAt: at.toISOString(),
     ...(leaseMs ? { expiresAt: new Date(at.getTime() + leaseMs).toISOString() } : {}),
-    generation: (current?.generation || 0) + 1,
+    generation: Math.max(current?.generation || 0, metadata.claimGeneration || 0) + 1,
   };
   const back = await writeClaim(adapter, projectId, taskId, read, claim);
   return {

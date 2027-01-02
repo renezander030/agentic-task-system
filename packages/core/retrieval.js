@@ -22,6 +22,40 @@ export const RRF_K = 60;
 /** Round to 4 decimals — keeps RRF scores readable + stable across platforms. */
 const round4 = (n) => Math.round(n * 10000) / 10000;
 
+const taskIdentity = (task) => JSON.stringify([task.projectId ?? null, task.id]);
+
+// Adapter search results may omit a project, shorten its ID or vary its case.
+// Adapters supply full IDs. Only case-equivalent or uniquely projectless hits agree.
+function projectResolver(tasks) {
+  const reference = task => {
+    const project = task.projectId;
+    const full = task.fullProjectId;
+    return project == null || project === '' || (full && String(full).toLowerCase().startsWith(String(project).toLowerCase())) ? (full ?? project) : project;
+  };
+  const projects = new Map();
+  const compatible = (a, b) => {
+    a = String(a).toLowerCase(); b = String(b).toLowerCase();
+    return a === b;
+  };
+  for (const task of tasks) {
+    const project = reference(task);
+    if (project == null || project === '') continue;
+    const choices = projects.get(task.id) || [];
+    if (!choices.includes(project)) choices.push(project);
+    projects.set(task.id, choices);
+  }
+  // Preserve the first spelling of case-equivalent project IDs.
+  for (const [id, choices] of projects) projects.set(id, choices.filter((p, i) =>
+    !choices.slice(0, i).some(q => compatible(p, q))));
+  return (task) => {
+    const project = reference(task);
+    if ((projects.get(task.id) || []).includes(project)) return { ...task, projectId: project };
+    const candidates = (projects.get(task.id) || []).filter(p => project == null || project === '' || compatible(project, p));
+    return candidates.length === 1 ? { ...task, projectId: candidates[0] } : task;
+  };
+}
+
+
 /**
  * Reciprocal Rank Fusion over N ranked lists of doc IDs.
  *
@@ -36,7 +70,10 @@ const round4 = (n) => Math.round(n * 10000) / 10000;
 export function rrf(rankedLists, k = RRF_K) {
   const scores = new Map();
   for (const list of rankedLists) {
+    const seen = new Set();
     list.forEach((id, i) => {
+      if (seen.has(id)) return;
+      seen.add(id);
       scores.set(id, (scores.get(id) ?? 0) + 1 / (k + i + 1));
     });
   }
@@ -55,21 +92,24 @@ export function rrf(rankedLists, k = RRF_K) {
  * caller can show exactly why a result landed where it did (rank is 1-based;
  * contribution is 1/(k+rank), and the contributions sum to `rrf`).
  *
- * @param {{name:string, docs:Array<{id:string}>}[]} branches
+ * @param {{name:string, docs:Array<{id:string, projectId?:string}>}[]} branches
  * @param {{k?:number, limit?:number, explain?:boolean}} [opts]
  * @returns {Array<object & {rrf:number, sources:string[], explain?:Array}>}
  */
 export function fuse(branches, { k = RRF_K, limit = Infinity, explain = false } = {}) {
-  const fused = new Map(); // id -> { score, doc, sources, contributions }
+  const resolveProject = projectResolver(branches.flatMap(branch => branch.docs));
+  const fused = new Map(); // project/task identity -> { score, doc, sources, contributions }
   for (const branch of branches) {
-    branch.docs.forEach((doc, i) => {
-      const id = doc.id;
-      if (!id) return;
+    branch.docs.forEach((raw, i) => {
+      const doc = resolveProject(raw);
+      if (!doc.id) return;
+      const id = taskIdentity(doc);
       const rank = i + 1;
       const contribution = 1 / (k + rank);
       const note = { source: branch.name, rank, contribution: round4(contribution) };
       const cur = fused.get(id);
       if (cur) {
+        if (cur.sources.includes(branch.name)) return;
         cur.score += contribution;
         cur.sources.push(branch.name);
         cur.contributions.push(note);
@@ -167,7 +207,7 @@ export async function loadCorpus(adapter, { cache = true, staleOk = false, reval
  * When the adapter implements the optional `bulkFetchDelta({ cursor, since })`
  * hook and a cached corpus exists (fresh or stale), only changes are fetched
  * and applied as whole-task replacements over the prior corpus — items are
- * replaced or removed by id, never field-merged, which is how stale-cache
+ * replaced by id (retaining explicit project collisions) and removed by raw id, never field-merged, which is how stale-cache
  * corruption starts. Otherwise a full fetch runs; a partial full fetch
  * (sourcesFailed non-empty) is reported and NOT cached.
  *
@@ -196,11 +236,16 @@ async function syncCorpusCacheUnleased(adapter, { full = false } = {}) {
       const delta = await adapter.bulkFetchDelta({ cursor: prior.cursor, since: prior.timestamp });
       if (delta && Array.isArray(delta.tasks)) {
         const removed = new Set(delta.removedIds || []);
+        const resolveProject = projectResolver(prior.tasks);
+        const updates = delta.tasks.map(resolveProject);
+        const changedIds = new Set(updates.map(t => t.id));
         const byId = new Map();
         for (const t of prior.tasks) {
-          if (!removed.has(t.id)) byId.set(t.id, t);
+          // The delta supplies the complete replacement group for each ID.
+          // This also removes old cached project copies after a move.
+          if (!removed.has(t.id) && !changedIds.has(t.id)) byId.set(taskIdentity(t), t);
         }
-        for (const t of delta.tasks) byId.set(t.id, t);
+        for (const t of updates) byId.set(taskIdentity(t), t);
         const corpus = [...byId.values()];
         corpusCache.write(corpus, { cursor: delta.cursor ?? prior.cursor ?? null });
         return {
@@ -325,14 +370,23 @@ function cosine(a, b) {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) {
     return -Infinity;
   }
+  let scaleA = 0;
+  let scaleB = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) return -Infinity;
+    scaleA = Math.max(scaleA, Math.abs(a[i]));
+    scaleB = Math.max(scaleB, Math.abs(b[i]));
+  }
+  if (scaleA === 0 || scaleB === 0) return -Infinity;
   let dot = 0;
   let normA = 0;
   let normB = 0;
   for (let i = 0; i < a.length; i++) {
-    if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) return -Infinity;
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
+    const x = a[i] / scaleA;
+    const y = b[i] / scaleB;
+    dot += x * y;
+    normA += x * x;
+    normB += y * y;
   }
   return normA > 0 && normB > 0 ? dot / Math.sqrt(normA * normB) : -Infinity;
 }
@@ -495,6 +549,7 @@ export async function find(query, cfg = {}) {
     log,
   } = cfg;
 
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('limit must be a positive safe integer.');
   const t0 = Date.now();
   const scopeMatch = projectScope(project);
 
@@ -532,14 +587,20 @@ export async function find(query, cfg = {}) {
   // Completed-task history: appended per query AFTER the corpus load, so the
   // shared corpus cache never absorbs completed items. Retrospective queries
   // ("what was actually done") need them; everyday queries stay lean.
+  const resolveProject = projectResolver(corpus);
   const completedWarnings = [];
   if (includeCompleted) {
     if (adapter && typeof adapter.listCompletedTasks === 'function') {
       try {
         const done = (await adapter.listCompletedTasks({})) || [];
-        const seen = new Set(corpus.map((t) => t.id));
-        const extra = done
-          .filter((t) => t && t.id && !seen.has(t.id))
+        const seen = new Set(corpus.map(taskIdentity));
+        const extra = done.filter(t => t && t.id).map(resolveProject)
+          .filter((t) => {
+            const key = taskIdentity(t);
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })
           .map((t) => ({ ...t, status: t.status || 'completed' }));
         corpus = corpus.concat(extra);
         // A multi-source adapter records children whose history it could not
@@ -589,9 +650,10 @@ export async function find(query, cfg = {}) {
     };
   }
   const scopedProjectIds = new Set(corpus.map((task) => task.projectId));
-  const inScope = (docs) => (scopeFilter
-    ? docs.filter((task) => scopedProjectIds.has(task.projectId) || scopeFilter(task))
-    : docs);
+  const inScope = (docs) => {
+    const resolved = docs.map(resolveProject);
+    return scopeFilter ? resolved.filter(task => scopedProjectIds.has(task.projectId) || scopeFilter(task)) : resolved;
+  };
 
   // Assemble branches. Branches are pure CPU over the shared corpus (plus the
   // optional hybrid call), so we can always run them all in parallel.
@@ -612,6 +674,7 @@ export async function find(query, cfg = {}) {
               title: t.title,
               content: t.content,
               projectId: t.projectId,
+              fullProjectId: t.fullProjectId,
               projectName: t.project ?? t.projectName,
               ...(t.status !== undefined ? { status: t.status } : {}),
             })))
@@ -662,7 +725,7 @@ export async function find(query, cfg = {}) {
       return {
         name: b.name,
         ok: r.ok,
-        value: r.value || [],
+        value: inScope(r.value || []),
         error: r.error,
         elapsedMs: Date.now() - start,
       };
@@ -697,11 +760,10 @@ export async function find(query, cfg = {}) {
       }));
       const out = await reranker(query, input);
       if (!Array.isArray(out) || out.length !== tasks.length) throw new Error('reranker must return every candidate exactly once');
-      const key = (doc) => JSON.stringify([doc.projectId, doc.id]);
-      const candidates = new Map(tasks.map((doc) => [key(doc), doc]));
+      const candidates = new Map(tasks.map((doc) => [taskIdentity(doc), doc]));
       const ordered = Array.from(out, (doc) => {
         if (!doc || typeof doc !== 'object') throw new Error('reranker returned an invalid candidate');
-        const identity = key(doc);
+        const identity = taskIdentity(doc);
         const original = candidates.get(identity);
         if (!original) throw new Error('reranker returned an unknown or duplicate candidate');
         candidates.delete(identity);
@@ -784,6 +846,7 @@ export async function find(query, cfg = {}) {
  */
 export async function similar(taskId, cfg = {}) {
   const { embedder, adapter, limit = 5, cache = true, log } = cfg;
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('limit must be a positive safe integer.');
   const t0 = Date.now();
   try {
     let result;
@@ -799,7 +862,7 @@ export async function similar(taskId, cfg = {}) {
       const { corpus } = await loadCorpus(adapter, { cache });
       const source = corpus.find((task) => task.id === taskId || task.fullId === taskId);
       if (!source) throw new Error(`similar() source item not found in corpus: ${taskId}`);
-      const candidates = corpus.filter((task) => task !== source && task.id !== taskId && task.fullId !== taskId);
+      const candidates = corpus.filter((task) => taskIdentity(task) !== taskIdentity(source));
       const vectors = await adapter.embeddings([taskText(source), ...candidates.map(taskText)]);
       if (!Array.isArray(vectors) || vectors.length !== candidates.length + 1) {
         throw new Error(`adapter embeddings returned ${vectors?.length ?? 'invalid'} vectors for ${candidates.length + 1} texts`);

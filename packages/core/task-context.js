@@ -226,6 +226,10 @@ export function normalizeTaskMetadata(value = {}) {
     throw new Error(`ATS hierarchy kind must be one of: ${HIERARCHY_KINDS.join(', ')}.`);
   }
   const claim = normalizeClaim(value.claim);
+  const claimGeneration = value.claimGeneration;
+  if (claimGeneration !== undefined && (!Number.isSafeInteger(claimGeneration) || claimGeneration < 1)) {
+    throw new Error('ATS metadata field "claimGeneration" must be a positive safe integer.');
+  }
   return {
     version: TASK_CONTEXT_VERSION,
     intent: {
@@ -253,6 +257,7 @@ export function normalizeTaskMetadata(value = {}) {
     links: (value.links || []).map(normalizeLink),
     references: (value.references || []).map(normalizeReference),
     ...(claim ? { claim } : {}),
+    ...(claimGeneration !== undefined ? { claimGeneration } : {}),
   };
 }
 
@@ -399,7 +404,7 @@ function mergeLinks(primary, secondary) {
 // zero-dependency emitter/parser covers exactly the shapes ATS writes: nested
 // maps, block sequences of string scalars, booleans, and numbers.
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
-const ATS_FRONTMATTER_KEYS = Object.freeze(['version', 'intent', 'lifecycle', 'security', 'hierarchy', 'claim']);
+const ATS_FRONTMATTER_KEYS = Object.freeze(['version', 'intent', 'lifecycle', 'security', 'hierarchy', 'claim', 'claimGeneration']);
 
 function needsYamlQuote(s) {
   return s === ''
@@ -548,6 +553,7 @@ function minimalMachine(m) {
   if (m.hierarchy.kind && m.hierarchy.kind !== 'unspecified') out.hierarchy = { kind: m.hierarchy.kind };
   if (Object.keys(security).length) out.security = security;
   if (m.claim) out.claim = { ...m.claim };
+  if (m.claimGeneration) out.claimGeneration = m.claimGeneration;
   if (Object.keys(out).length === 0) return {};
   // No `version` line in the emitted frontmatter: it reads as noise to both a
   // human and an agent. The schema version is implicit (parse fills it back in
@@ -639,6 +645,18 @@ export function writeTaskMetadata(content = '', metadata = {}) {
   const fmParts = [...foreign];
   if (Object.keys(minimal).length) fmParts.push(emitYaml(minimal, 0));
   const frontmatter = fmParts.length ? `---\n${fmParts.join('\n')}\n---` : '';
+  // A metadata-only edit leaves the body and its sections byte-for-byte intact.
+  // In particular, claim/release cycles must not accumulate separator lines or
+  // strip whitespace that belongs to the task's author.
+  if (frontmatter && blockMatches.length === 0) {
+    const previous = parseTaskMetadata(text);
+    if (JSON.stringify(links) === JSON.stringify(previous.links)
+        && JSON.stringify(references) === JSON.stringify(previous.references)) {
+      if (!fm) return text ? `${frontmatter}\n\n${text}` : frontmatter;
+      const ending = /\r?\n$/.exec(fm[0])?.[0] || '';
+      return frontmatter + ending + text.slice(fm[0].length);
+    }
+  }
   // Add-only: carry over any human-authored rows from the existing sections that
   // ATS does not manage, so a rewrite never drops what a person put there.
   const relatedExtras = unmanagedSectionLines(text, RELATED_SECTION_RE, RELATED_LINE_RE);

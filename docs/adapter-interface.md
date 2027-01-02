@@ -156,3 +156,9 @@ That's a working adapter. ATS's `find` / `get` / `url` already work against it.
 ## Stability promise
 
 The required-methods contract is stable across `v0.x`. Optional methods may be added (Core falls back), never required. Breaking changes happen only at major versions with a deprecation notice in `CHANGELOG.md`.
+
+### Retrieval identity and delta groups
+
+Project identity uses full project IDs, equal apart from letter case. It never uses shared beginnings to infer identity. An adapter returning a shortened `projectId` must supply `fullProjectId` as well. A projectless hit agrees only if its task ID names exactly one task in the reference corpus. Composite adapters preserve their namespace on project identities.
+
+`bulkFetchDelta` replaces by task ID. If multiple projects contain that ID, the delta must contain the complete replacement group, including unchanged tasks in other projects; returning only one removes the other cached copies. A move supplies the destination project, and raw `removedIds` removes all projects with the named task ID. Project selection with `--project` retains prefix selection independently of identity.
